@@ -19,6 +19,7 @@ func main() {
 		serverURL = "ws://localhost:8080/ws"
 	}
 
-	a := app.New()
+	a := app.NewWithID("com.gonzabobillo.gonzago")
+	a.SetIcon(resourceIconPng)
 	ui.NewApp(a, serverURL).Run()
 }
