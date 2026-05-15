@@ -33,27 +33,24 @@ func (a *App) ShowMenu() {
 	komiEntry.SetText("6.5")
 	komiEntry.SetPlaceHolder("komi (ej. 6.5)")
 
-	localBtn := widget.NewButton("Jugar Local  (2 jugadores, mismo equipo)", func() {
-		size := 9
+	boardSize := func() int {
 		switch sizeSelect.Selected {
 		case "13×13":
-			size = 13
+			return 13
 		case "19×19":
-			size = 19
+			return 19
+		default:
+			return 9
 		}
-		a.startLocalGame(size, parseKomi(komiEntry.Text))
+	}
+
+	localBtn := widget.NewButton("Jugar Local  (2 jugadores, mismo equipo)", func() {
+		a.startLocalGame(boardSize(), parseKomi(komiEntry.Text))
 	})
 	localBtn.Importance = widget.HighImportance
 
 	createBtn := widget.NewButton("Crear Partida Online", func() {
-		size := 9
-		switch sizeSelect.Selected {
-		case "13×13":
-			size = 13
-		case "19×19":
-			size = 19
-		}
-		a.ShowCreateOnline(size, parseKomi(komiEntry.Text))
+		a.ShowCreateOnline(boardSize(), parseKomi(komiEntry.Text))
 	})
 
 	joinBtn := widget.NewButton("Unirse a Partida Online", func() {
