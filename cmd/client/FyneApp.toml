@@ -1,0 +1,10 @@
+Website = "https://github.com/gonzabobillo/gonzago"
+Tags    = ""
+
+[Details]
+  Icon       = "assets/icon.png"
+  Build      = 1
+  Version    = "0.1.0"
+
+[exe]
+  Name = "GonzaGo"
