@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -12,18 +13,47 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/signaling"
 )
 
+func parseKomi(s string) float64 {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || v < 0 {
+		return 6.5
+	}
+	return v
+}
+
 // ShowMenu renders the main menu screen.
 func (a *App) ShowMenu() {
 	title := widget.NewLabelWithStyle("GonzaGo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	subtitle := widget.NewLabelWithStyle("Juego de Go para dos jugadores", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
+	sizeSelect := widget.NewSelect([]string{"9×9", "13×13", "19×19"}, nil)
+	sizeSelect.SetSelected("9×9")
+
+	komiEntry := widget.NewEntry()
+	komiEntry.SetText("6.5")
+	komiEntry.SetPlaceHolder("komi (ej. 6.5)")
+
 	localBtn := widget.NewButton("Jugar Local  (2 jugadores, mismo equipo)", func() {
-		a.startLocalGame(9, 6.5)
+		size := 9
+		switch sizeSelect.Selected {
+		case "13×13":
+			size = 13
+		case "19×19":
+			size = 19
+		}
+		a.startLocalGame(size, parseKomi(komiEntry.Text))
 	})
 	localBtn.Importance = widget.HighImportance
 
 	createBtn := widget.NewButton("Crear Partida Online", func() {
-		a.ShowCreateOnline()
+		size := 9
+		switch sizeSelect.Selected {
+		case "13×13":
+			size = 13
+		case "19×19":
+			size = 19
+		}
+		a.ShowCreateOnline(size, parseKomi(komiEntry.Text))
 	})
 
 	joinBtn := widget.NewButton("Unirse a Partida Online", func() {
@@ -32,10 +62,16 @@ func (a *App) ShowMenu() {
 
 	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Servidor: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
+	configRow := container.NewHBox(
+		widget.NewLabel("Tablero:"), sizeSelect,
+		widget.NewLabel("Komi:"), komiEntry,
+	)
+
 	content := container.NewCenter(container.NewVBox(
 		title,
 		subtitle,
 		widget.NewSeparator(),
+		configRow,
 		localBtn,
 		createBtn,
 		joinBtn,
@@ -58,7 +94,7 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 }
 
 // ShowCreateOnline shows the "Create game" screen: connects to signaling, gets room code.
-func (a *App) ShowCreateOnline() {
+func (a *App) ShowCreateOnline(boardSize int, komi float64) {
 	status := widget.NewLabelWithStyle("Conectando...", fyne.TextAlignCenter, fyne.TextStyle{})
 	backBtn := widget.NewButton("← Volver", func() { a.ShowMenu() })
 
@@ -93,7 +129,7 @@ func (a *App) ShowCreateOnline() {
 				fyne.Do(func() {
 					status.SetText("Oponente conectado. Iniciando WebRTC...")
 				})
-				a.doWebRTCHandshake(sc, gamestate.Black, 9, 6.5)
+				a.doWebRTCHandshake(sc, gamestate.Black, boardSize, komi)
 				return
 			case "peer_left":
 				fyne.Do(func() {
