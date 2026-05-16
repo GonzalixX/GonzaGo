@@ -1,0 +1,120 @@
+package server
+
+import "sync"
+
+type PlayerStatus = string
+
+const (
+	StatusWaiting PlayerStatus = "waiting"
+	StatusPlaying PlayerStatus = "playing"
+)
+
+// PlayerInfo is the wire representation of a player sent to clients.
+type PlayerInfo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// Player holds server-side state for a connected player.
+type Player struct {
+	ID        string
+	Name      string
+	Status    PlayerStatus
+	Client    *Client
+	PartnerID string
+}
+
+type playerStore struct {
+	mu       sync.RWMutex
+	players  map[string]*Player
+	byClient map[*Client]*Player
+}
+
+func newPlayerStore() *playerStore {
+	return &playerStore{
+		players:  make(map[string]*Player),
+		byClient: make(map[*Client]*Player),
+	}
+}
+
+func (s *playerStore) add(p *Player) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.players[p.ID] = p
+	s.byClient[p.Client] = p
+}
+
+func (s *playerStore) get(id string) *Player {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.players[id]
+}
+
+func (s *playerStore) getByClient(c *Client) *Player {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.byClient[c]
+}
+
+func (s *playerStore) remove(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.players[id]; ok {
+		delete(s.byClient, p.Client)
+		delete(s.players, id)
+	}
+}
+
+func (s *playerStore) list() []PlayerInfo {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]PlayerInfo, 0, len(s.players))
+	for _, p := range s.players {
+		out = append(out, PlayerInfo{ID: p.ID, Name: p.Name, Status: p.Status})
+	}
+	return out
+}
+
+func (s *playerStore) all() []*Player {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*Player, 0, len(s.players))
+	for _, p := range s.players {
+		out = append(out, p)
+	}
+	return out
+}
+
+// pair marks both players as playing and sets their PartnerID.
+func (s *playerStore) pair(aID, bID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a, ok := s.players[aID]; ok {
+		a.Status = StatusPlaying
+		a.PartnerID = bID
+	}
+	if b, ok := s.players[bID]; ok {
+		b.Status = StatusPlaying
+		b.PartnerID = aID
+	}
+}
+
+// unpair marks both partners as waiting. Idempotent.
+func (s *playerStore) unpair(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.players[id]
+	if !ok {
+		return
+	}
+	partnerID := p.PartnerID
+	p.Status = StatusWaiting
+	p.PartnerID = ""
+	if partnerID != "" {
+		if partner, ok2 := s.players[partnerID]; ok2 {
+			partner.Status = StatusWaiting
+			partner.PartnerID = ""
+		}
+	}
+}
