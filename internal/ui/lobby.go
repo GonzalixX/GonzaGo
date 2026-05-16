@@ -307,7 +307,13 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 
 	// Wait for DataChannel to open, then launch the game.
 	go func() {
-		<-peer.Ready()
+		select {
+		case <-peer.Ready():
+			// DataChannel opened — proceed to game launch.
+		case <-sc.Done():
+			// Signaling closed before DataChannel opened (e.g. network failure).
+			return
+		}
 		close(sigDone) // stop all signaling read goroutines
 
 		cfg := gamestate.Config{BoardSize: boardSize, Komi: komi, Superko: false}
