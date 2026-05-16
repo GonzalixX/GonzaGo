@@ -23,6 +23,8 @@ type Player struct {
 	Status    PlayerStatus
 	Client    *Client
 	PartnerID string
+	UserID    string // from Neon Auth JWT; empty if auth not configured
+	Role      string // "black", "white", or "" when waiting
 }
 
 type playerStore struct {
@@ -86,7 +88,6 @@ func (s *playerStore) all() []*Player {
 	return out
 }
 
-// snapshot returns the PlayerInfo list and all live Player pointers in a single locked pass.
 func (s *playerStore) snapshot() (infos []PlayerInfo, players []*Player) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -99,17 +100,19 @@ func (s *playerStore) snapshot() (infos []PlayerInfo, players []*Player) {
 	return
 }
 
-// pair marks both players as playing and sets their PartnerID.
+// pair marks both players as playing. aID (challenger) is black, bID (challenged) is white.
 func (s *playerStore) pair(aID, bID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if a, ok := s.players[aID]; ok {
 		a.Status = StatusPlaying
 		a.PartnerID = bID
+		a.Role = "black"
 	}
 	if b, ok := s.players[bID]; ok {
 		b.Status = StatusPlaying
 		b.PartnerID = aID
+		b.Role = "white"
 	}
 }
 
@@ -124,10 +127,12 @@ func (s *playerStore) unpair(id string) {
 	partnerID := p.PartnerID
 	p.Status = StatusWaiting
 	p.PartnerID = ""
+	p.Role = ""
 	if partnerID != "" {
 		if partner, ok2 := s.players[partnerID]; ok2 {
 			partner.Status = StatusWaiting
 			partner.PartnerID = ""
+			partner.Role = ""
 		}
 	}
 }
