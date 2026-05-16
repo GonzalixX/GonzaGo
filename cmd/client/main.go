@@ -1,6 +1,8 @@
+//go:build !js
+
 // client: GonzaGo fyne desktop application.
 // Usage: go run ./cmd/client [server-url]
-// Default server URL: ws://localhost:8080/ws (overridable via SERVER_URL env var)
+// Configuration: SERVER_URL env var, or .env file in project root (see .env.example)
 package main
 
 import (
@@ -8,7 +10,13 @@ import (
 
 	"fyne.io/fyne/v2/app"
 	"github.com/gonzabobillo/gonzago/internal/ui"
+	"github.com/joho/godotenv"
 )
+
+func init() {
+	// Load .env if it exists (don't fail if missing)
+	_ = godotenv.Load()
+}
 
 func main() {
 	serverURL := os.Getenv("SERVER_URL")
@@ -16,7 +24,7 @@ func main() {
 		serverURL = os.Args[1]
 	}
 	if serverURL == "" {
-		serverURL = "ws://localhost:8080/ws"
+		serverURL = "wss://gonzago.fly.dev/ws"
 	}
 
 	a := app.NewWithID("com.gonzabobillo.gonzago")
