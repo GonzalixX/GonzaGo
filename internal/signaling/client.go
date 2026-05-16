@@ -31,6 +31,12 @@ type Message struct {
 	Players      []PlayerInfo    `json:"players,omitempty"`
 	Payload      json.RawMessage `json:"payload,omitempty"`
 	ErrorText    string          `json:"error,omitempty"`
+	// Game result — sent by client in game_over message.
+	WinnerColor string  `json:"winner_color,omitempty"`
+	BlackScore  float64 `json:"black_score,omitempty"`
+	WhiteScore  float64 `json:"white_score,omitempty"`
+	BoardSize   int     `json:"board_size,omitempty"`
+	Komi        float64 `json:"komi,omitempty"`
 }
 
 // Client is a thread-safe WebSocket client to the signaling server.
