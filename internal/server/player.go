@@ -116,6 +116,33 @@ func (s *playerStore) pair(aID, bID string) {
 	}
 }
 
+// unpairIfPlaying atomically checks the player is playing and unpairing both players.
+// Returns (role, userID, partnerUserID) if the player was playing, or ("","","") if already waiting.
+// Use this in handleGameOver to prevent duplicate game records.
+func (s *playerStore) unpairIfPlaying(id string) (role, userID, partnerUserID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.players[id]
+	if !ok || p.Status != StatusPlaying {
+		return "", "", ""
+	}
+	role = p.Role
+	userID = p.UserID
+	partnerID := p.PartnerID
+
+	p.Status = StatusWaiting
+	p.PartnerID = ""
+	p.Role = ""
+
+	if partner, ok2 := s.players[partnerID]; ok2 {
+		partnerUserID = partner.UserID
+		partner.Status = StatusWaiting
+		partner.PartnerID = ""
+		partner.Role = ""
+	}
+	return role, userID, partnerUserID
+}
+
 // unpair marks both partners as waiting. Idempotent.
 func (s *playerStore) unpair(id string) {
 	s.mu.Lock()

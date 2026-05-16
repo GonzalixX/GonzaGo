@@ -260,35 +260,36 @@ func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
 
 func (h *Hub) handleGameOver(c *Client, msg SignalMessage) {
 	p := h.players.getByClient(c)
-	if p == nil || p.Status != StatusPlaying {
-		return // idempotent: second game_over hits this and returns
+	if p == nil {
+		return
 	}
-	// Save before unpairing so we have both players' UserID and Role.
-	if h.db != nil && msg.WinnerColor != "" && p.UserID != "" {
-		if partner := h.players.get(p.PartnerID); partner != nil && partner.UserID != "" {
-			var blackID, whiteID string
-			if p.Role == "black" {
-				blackID, whiteID = p.UserID, partner.UserID
-			} else {
-				blackID, whiteID = partner.UserID, p.UserID
-			}
-			record := db.GameRecord{
-				BlackPlayerID: blackID,
-				WhitePlayerID: whiteID,
-				WinnerColor:   msg.WinnerColor,
-				BoardSize:     msg.BoardSize,
-				Komi:          msg.Komi,
-				BlackScore:    msg.BlackScore,
-				WhiteScore:    msg.WhiteScore,
-			}
-			go func() {
-				if err := h.db.SaveGame(record); err != nil {
-					log.Printf("hub: save game: %v", err)
-				}
-			}()
+	role, userID, partnerUserID := h.players.unpairIfPlaying(p.ID)
+	if role == "" {
+		return // already handled by the other player's game_over
+	}
+
+	if h.db != nil && msg.WinnerColor != "" && userID != "" && partnerUserID != "" {
+		var blackID, whiteID string
+		if role == "black" {
+			blackID, whiteID = userID, partnerUserID
+		} else {
+			blackID, whiteID = partnerUserID, userID
 		}
+		record := db.GameRecord{
+			BlackPlayerID: blackID,
+			WhitePlayerID: whiteID,
+			WinnerColor:   msg.WinnerColor,
+			BoardSize:     msg.BoardSize,
+			Komi:          msg.Komi,
+			BlackScore:    msg.BlackScore,
+			WhiteScore:    msg.WhiteScore,
+		}
+		go func() {
+			if err := h.db.SaveGame(record); err != nil {
+				log.Printf("hub: save game: %v", err)
+			}
+		}()
 	}
-	h.players.unpair(p.ID)
 	h.broadcastLobbyUpdate("")
 }
 

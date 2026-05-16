@@ -41,7 +41,9 @@ func apiLogin(baseURL, email, password string) (userID, name, token string, err 
 		return "", "", "", fmt.Errorf("login failed (%s)", resp.Status)
 	}
 	var r apiAuthResponse
-	json.NewDecoder(resp.Body).Decode(&r)
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || r.Token == "" {
+		return "", "", "", fmt.Errorf("invalid response from server")
+	}
 	return r.UserID, r.Name, r.Token, nil
 }
 
@@ -56,6 +58,8 @@ func apiRegister(baseURL, email, password, name string) (userID, token string, e
 		return "", "", fmt.Errorf("register failed (%s)", resp.Status)
 	}
 	var r apiAuthResponse
-	json.NewDecoder(resp.Body).Decode(&r)
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || r.Token == "" {
+		return "", "", fmt.Errorf("invalid response from server")
+	}
 	return r.UserID, r.Token, nil
 }

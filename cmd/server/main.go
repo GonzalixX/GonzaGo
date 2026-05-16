@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strings"
 
 	"github.com/gonzabobillo/gonzago/internal/auth"
 	"github.com/gonzabobillo/gonzago/internal/db"
@@ -159,11 +158,3 @@ func makeStatsHandler(database *db.DB) http.HandlerFunc {
 	}
 }
 
-// bearerToken extracts the token from "Authorization: Bearer <token>".
-func bearerToken(r *http.Request) string {
-	h := r.Header.Get("Authorization")
-	if !strings.HasPrefix(h, "Bearer ") {
-		return ""
-	}
-	return h[7:]
-}
