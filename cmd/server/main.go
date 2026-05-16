@@ -1,6 +1,7 @@
 // server: servidor de señalización WebSocket para GonzaGo.
 // Uso: go run ./cmd/server [puerto]
-// Variable de entorno PORT sobreescribe el puerto (por defecto 8080).
+// Configuración: PORT env var o .env file (ver .env.example). Por defecto: 8080
+// WEB_DIR: directorio con los ficheros estáticos WASM. Por defecto: ./web
 package main
 
 import (
@@ -18,18 +19,21 @@ func main() {
 		port = "8080"
 	}
 
+	webDir := os.Getenv("WEB_DIR")
+	if webDir == "" {
+		webDir = "./web"
+	}
+
 	hub := server.NewHub()
 
-	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintln(w, "GonzaGo WebRTC Signaling Server")
-	})
 	http.HandleFunc("/ws", hub.ServeWS)
 	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
+	http.Handle("/", http.FileServer(http.Dir(webDir)))
 
 	addr := ":" + port
-	log.Printf("GonzaGo signaling server escuchando en %s", addr)
+	log.Printf("GonzaGo server escuchando en %s (web: %s)", addr, webDir)
 	if err := http.ListenAndServe(addr, nil); err != nil {
 		log.Fatalf("ListenAndServe: %v", err)
 	}
