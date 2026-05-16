@@ -56,9 +56,9 @@ For multi-step tasks, state a brief plan:
 
 ## Project: GonzaGo
 
-A 2-player Go board game — playable in the browser (WebAssembly) or as a native desktop app (Fyne). WebRTC P2P gameplay with a WebSocket signaling server deployed on Fly.io.
+A 2-player Go board game — playable in the browser (WebAssembly) or as a native desktop app (Fyne). WebRTC P2P gameplay with a WebSocket signaling server deployed on Render (free tier) with Neon PostgreSQL and Neon Auth (Stack Auth).
 
-Live at: **https://gonzago.fly.dev**
+Live at: **https://gonzago.onrender.com**
 
 ## Architecture Overview
 
@@ -66,11 +66,16 @@ Live at: **https://gonzago.fly.dev**
 - `cmd/client` + `//go:build !js` → native desktop binary (Fyne, requires CGO)
 - `cmd/client` + `//go:build js` → WebAssembly binary served from the server
 
-**Server (`cmd/server`) has two roles:**
+**Server (`cmd/server`) has three roles:**
 1. **Static file host** — serves `gonzago.wasm`, `wasm_exec.js`, `index.html` from `WEB_DIR` (default `./web`; Docker: `/var/www/gonzago`)
 2. **WebRTC signaling** — relays SDP offers/answers and ICE candidates at `/ws` so players can establish P2P connections
+3. **REST API** — auth (`/api/auth/register`, `/api/auth/login`) and stats (`/api/stats`)
 
 Once the WebRTC DataChannel opens, all game moves go P2P — the server is not involved.
+
+**Auth flow:** Fyne client calls `/api/auth/register` or `/api/auth/login` → server calls Stack Auth REST API → returns JWT. JWT is held in memory (never persisted to disk). WebSocket connect: `GET /ws?token=<JWT>`. Server validates JWT on connect and stores `userID` in the player record.
+
+**Game persistence:** When a game ends the client sends a `game_over` WebSocket message with winner color and scores. The server reads the UserIDs of both players (set at JWT validation time) and writes a row to the `games` table. `unpairIfPlaying()` ensures only one write per game even if both players send `game_over` simultaneously.
 
 **Core packages (build order):**
 - `internal/gamestate/` — game engine: `GameBoard` (wraps `acityinohio/baduk`), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
@@ -78,12 +83,14 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
 - `internal/signaling/` — WebSocket client using `nhooyr.io/websocket` (works in both native and WASM — detects environment automatically)
 - `internal/server/` — WebSocket signaling server (player lobby, challenge/accept flow, SDP/ICE relay)
-- `internal/ui/` — Fyne UI screens
+- `internal/auth/` — Stack Auth REST client (register, login, JWT validation). Server-side only.
+- `internal/db/` — Neon PostgreSQL connection and queries (`database/sql` + `lib/pq`). Auto-migrates on startup.
+- `internal/ui/` — Fyne UI screens (login, register, menu, lobby, game)
 
 **Import graph (no cycles):**
 ```
 cmd/client → ui → gamestate, p2p, signaling
-cmd/server → server
+cmd/server → server, auth, db
 scoring → gamestate
 gamestate → baduk (external)
 ```
@@ -170,10 +177,13 @@ go run ./cmd/client
 - **Hub lock order** — always acquire `challengeMu` before `playerStore.mu` (RLock). Reversing the order causes deadlock.
 - **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.
 - **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName)`. For local games pass `nil, "", ""` for the last three.
+- **`unpairIfPlaying` race** — both players send `game_over`; `unpairIfPlaying` atomically checks and clears `StatusPlaying` under write lock so only one goroutine proceeds to `db.SaveGame`. Never call `unpair` separately before checking — that's the race.
+- **Stack Auth headers** — Register/Login use `x-stack-project-id` + `x-stack-secret-server-key` (server secret, NOT publishable key). `ValidateToken` uses `Authorization: Bearer <JWT>` with the same headers.
+- **JWT is never persisted** — held only in `App.JWT` in memory. If the app restarts, the user must log in again.
 
-## Deployment (fly.io)
+## Deployment (Render)
 
-The server and web client are deployed together at **https://gonzago.fly.dev**.
+The server and web client are deployed together at **https://gonzago.onrender.com** via Render's free web service tier.
 
 The Dockerfile builds both in a single multi-stage build:
 1. `go build ./cmd/server` → server binary
@@ -181,19 +191,23 @@ The Dockerfile builds both in a single multi-stage build:
 3. Copies `wasm_exec.js` from `$(go env GOROOT)/lib/wasm/`
 4. Final Alpine image: server binary + web files at `/var/www/gonzago/`
 
-The server reads `WEB_DIR=/var/www/gonzago` (set in fly.toml `[env]`) to locate the static files.
+**render.yaml** defines the service (free tier, Docker runtime, env vars: `DATABASE_URL`, `STACK_PROJECT_ID`, `STACK_SECRET_KEY`, `STACK_AUTH_API_URL`).
 
-```bash
-fly deploy          # builds + deploys from project root
-fly logs            # tail logs
-fly status          # check machine state; health check at /health
-```
+Render free tier spins down after inactivity. UptimeRobot (free) pings `/health` every 5 minutes to prevent spin-down.
+
+**Required environment variables (set in Render dashboard):**
+- `DATABASE_URL` — Neon connection string (`postgresql://...?sslmode=require`)
+- `STACK_PROJECT_ID` — from Neon Console → Auth → Project Settings
+- `STACK_SECRET_KEY` — from Neon Console → Auth → Project Settings (starts with `ssk_`)
+- `STACK_AUTH_API_URL` — `https://api.stack-auth.com`
+
+Without `STACK_PROJECT_ID`/`STACK_SECRET_KEY` the server starts without auth: no `/api/auth/*` endpoints, no JWT validation, games not saved to DB.
 
 ## Client Configuration
 
 **Web client (WASM):** no configuration needed — derives the WebSocket URL from `window.location` automatically (`main_js.go`).
 
-**Desktop client:** connects to `wss://gonzago.fly.dev/ws` by default.
+**Desktop client:** connects to `wss://gonzago.onrender.com/ws` by default.
 
 To override for local dev:
 1. Edit `.env` in project root: `SERVER_URL=ws://localhost:8080/ws`

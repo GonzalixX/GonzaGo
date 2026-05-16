@@ -1,6 +1,6 @@
 # GonzaGo
 
-A 2-player Go board game — playable in the **browser** or as a **native desktop app**. Peer-to-peer gameplay via WebRTC, with a WebSocket signaling server deployed on Fly.io.
+A 2-player Go board game — playable in the **browser** or as a **native desktop app**. Peer-to-peer gameplay via WebRTC, with a WebSocket signaling server deployed on Render with Neon PostgreSQL and Neon Auth.
 
 > **Why Go?** Because puns aside, [Go](https://golang.org/) (the language, not just the ancient board game) is a perfect fit:
 > fast compilation, native concurrency, single-binary output, and WebAssembly support out of the box.
@@ -9,7 +9,9 @@ A 2-player Go board game — playable in the **browser** or as a **native deskto
 
 ## Play Now
 
-Open **[gonzago.fly.dev](https://gonzago.fly.dev)** in any modern browser. No install required.
+Open **[gonzago.onrender.com](https://gonzago.onrender.com)** in any modern browser. No install required.
+
+> **Note:** Hosted on Render's free tier — the server may take ~30 seconds to wake up on first visit.
 
 ---
 
@@ -17,11 +19,14 @@ Open **[gonzago.fly.dev](https://gonzago.fly.dev)** in any modern browser. No in
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│                      gonzago.fly.dev                         │
+│                   gonzago.onrender.com                       │
 │                                                              │
-│   GET /           → serves gonzago.wasm + index.html        │
-│   GET /ws         → WebSocket signaling (SDP/ICE relay)     │
-│   GET /health     → health check                            │
+│   GET  /                    → serves gonzago.wasm + HTML    │
+│   GET  /ws?token=<JWT>      → WebSocket signaling           │
+│   GET  /health              → health check (UptimeRobot)    │
+│   POST /api/auth/register   → register (Stack Auth)         │
+│   POST /api/auth/login      → login (Stack Auth)            │
+│   GET  /api/stats           → player stats (Neon DB)        │
 └──────────────────────────────────────────────────────────────┘
          ▲                          ▲
          │ WebSocket (signaling)    │ WebSocket (signaling)
@@ -38,11 +43,13 @@ Open **[gonzago.fly.dev](https://gonzago.fly.dev)** in any modern browser. No in
                direct connection, no server
 ```
 
-The **Fly.io server has two roles**:
+The **Render server has three roles**:
 
 1. **Static file host** — serves the compiled WebAssembly app (`gonzago.wasm`, `wasm_exec.js`, `index.html`) so any browser can run the game without installing anything.
 
 2. **WebRTC signaling server** — relays SDP offers/answers and ICE candidates between players so they can establish a direct P2P connection. Once the WebRTC DataChannel is open, all game moves go directly between players — the server is no longer involved.
+
+3. **REST API** — handles authentication via [Neon Auth (Stack Auth)](https://neon.tech/docs/auth) and persists game results to Neon PostgreSQL. Game stats available at `/api/stats`.
 
 The **desktop client** and **web client** are the same Go code, compiled two ways:
 
@@ -106,6 +113,8 @@ $env:CGO_ENABLED = 1
 go run ./cmd/client
 ```
 
+Copy `.env.example` to `.env` and fill in the Neon credentials to run with auth and DB locally. Without them the server starts in no-auth mode (WebSocket accepts all connections, games not saved).
+
 ### CLI game (engine testing, no GUI)
 
 ```powershell
@@ -146,15 +155,20 @@ go build ./internal/ui/...
 
 ## Deployment
 
-The server and web client are deployed together on [Fly.io](https://fly.io) via Docker:
+The server and web client are deployed on [Render](https://render.com) (free web service tier) via Docker. `render.yaml` defines the service.
 
-```bash
-fly deploy     # builds server + WASM in Docker, deploys to gonzago.fly.dev
-fly logs       # tail logs
-fly status     # check machine health
-```
+**Required environment variables** (set in Render dashboard → Environment):
+
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | Neon connection string (`postgresql://...?sslmode=require`) |
+| `STACK_PROJECT_ID` | Neon Console → Auth → Project Settings |
+| `STACK_SECRET_KEY` | Neon Console → Auth → Project Settings (starts with `ssk_`) |
+| `STACK_AUTH_API_URL` | `https://api.stack-auth.com` |
 
 The Dockerfile builds both the server binary and the WASM client in a single multi-stage build, then serves them from the same Alpine container.
+
+Render's free tier spins down after inactivity. [UptimeRobot](https://uptimerobot.com) (free) is configured to ping `/health` every 5 minutes to prevent this.
 
 ---
 
@@ -175,11 +189,14 @@ GonzaGo/
 │   ├── p2p/             # WebRTC DataChannel protocol
 │   ├── signaling/       # WebSocket client (nhooyr.io/websocket — works in WASM)
 │   ├── server/          # Signaling server logic (lobby, challenge/accept, SDP relay)
-│   └── ui/              # Fyne UI screens (lobby, game board, scoring)
+│   ├── auth/            # Stack Auth REST client (register, login, JWT validation)
+│   ├── db/              # Neon PostgreSQL (users, games, stats — auto-migrates on startup)
+│   └── ui/              # Fyne UI screens (login, register, menu, lobby, game board)
 ├── web/
 │   └── index.html       # WASM loader page (gonzago.wasm + wasm_exec.js served alongside)
 ├── Dockerfile           # Multi-stage: builds server + WASM, serves from Alpine
-├── fly.toml             # Fly.io config (Madrid region, 256 MB)
+├── render.yaml          # Render deployment config (free web service, Docker)
+├── .env.example         # Environment variable template
 ├── go.mod
 └── README.md
 ```
