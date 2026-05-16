@@ -122,7 +122,7 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 	if err != nil {
 		return
 	}
-	screen := newGameScreen(a, g, gamestate.Empty, nil, nil)
+	screen := newGameScreen(a, g, gamestate.Empty, nil, nil, "", "")
 	a.setContent(screen.canvas())
 	screen.start()
 }
@@ -330,7 +330,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 
 		g, _ := gamestate.NewGame(cfg)
 		fyne.Do(func() {
-			screen := newGameScreen(a, g, myColor, peer, nil)
+			screen := newGameScreen(a, g, myColor, peer, sc, myID, myName)
 			a.setContent(screen.canvas())
 			screen.start()
 		})

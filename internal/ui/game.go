@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -10,6 +11,7 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 	"github.com/gonzabobillo/gonzago/internal/p2p"
 	"github.com/gonzabobillo/gonzago/internal/scoring"
+	"github.com/gonzabobillo/gonzago/internal/signaling"
 )
 
 // GameScreen manages one full game (local or P2P).
@@ -18,6 +20,11 @@ type GameScreen struct {
 	game    *gamestate.Game
 	myColor gamestate.Color // Empty = local two-player
 	peer    *p2p.Peer       // nil = local
+
+	sig          *signaling.Client // nil for local games
+	myID         string
+	myName       string
+	gameOverOnce sync.Once // ensures game_over is sent only once
 
 	mu       sync.RWMutex
 	lastMove *gamestate.Point
@@ -33,12 +40,15 @@ type GameScreen struct {
 	rejectBtn  *widget.Button
 }
 
-func newGameScreen(app *App, g *gamestate.Game, myColor gamestate.Color, peer *p2p.Peer, _ interface{}) *GameScreen {
+func newGameScreen(app *App, g *gamestate.Game, myColor gamestate.Color, peer *p2p.Peer, sig *signaling.Client, myID, myName string) *GameScreen {
 	gs := &GameScreen{
 		app:     app,
 		game:    g,
 		myColor: myColor,
 		peer:    peer,
+		sig:     sig,
+		myID:    myID,
+		myName:  myName,
 	}
 	gs.buildWidgets()
 	return gs
@@ -79,6 +89,9 @@ func (gs *GameScreen) canvas() fyne.CanvasObject {
 	backBtn := widget.NewButton("← Menú", func() {
 		if gs.peer != nil {
 			gs.peer.Close()
+		}
+		if gs.sig != nil {
+			gs.sig.Close()
 		}
 		gs.app.ShowMenu()
 	})
@@ -380,6 +393,20 @@ func (gs *GameScreen) refreshUI() {
 		gs.resignBtn.Hide()
 		gs.acceptBtn.Hide()
 		gs.rejectBtn.Hide()
+
+		// For online games: send game_over once and return to lobby.
+		if gs.peer != nil && gs.sig != nil {
+			gs.gameOverOnce.Do(func() {
+				gs.sig.Send(signaling.Message{Type: "game_over"})
+				time.AfterFunc(4*time.Second, func() {
+					boardSize := gs.game.Config.BoardSize
+					komi := gs.game.Config.Komi
+					fyne.Do(func() {
+						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, boardSize, komi, nil)
+					})
+				})
+			})
+		}
 	}
 
 	gs.board.Refresh()
