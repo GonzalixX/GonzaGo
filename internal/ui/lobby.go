@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 	"github.com/gonzabobillo/gonzago/internal/p2p"
@@ -45,7 +46,7 @@ func (a *App) ShowMenu() {
 	})
 	localBtn.Importance = widget.HighImportance
 
-	createBtn := widget.NewButton("Crear Partida Online", func() {
+	onlineBtn := widget.NewButton("Jugar Online", func() {
 		size := 9
 		switch sizeSelect.Selected {
 		case "13×13":
@@ -53,11 +54,38 @@ func (a *App) ShowMenu() {
 		case "19×19":
 			size = 19
 		}
-		a.ShowCreateOnline(size, parseKomi(komiEntry.Text))
-	})
+		komi := parseKomi(komiEntry.Text)
 
-	joinBtn := widget.NewButton("Unirse a Partida Online", func() {
-		a.ShowJoinOnline()
+		nameEntry := widget.NewEntry()
+		nameEntry.SetPlaceHolder("Tu nombre")
+		dialog.ShowForm("Nombre", "Conectar", "Cancelar",
+			[]*widget.FormItem{widget.NewFormItem("Nombre", nameEntry)},
+			func(ok bool) {
+				if !ok || nameEntry.Text == "" {
+					return
+				}
+				name := nameEntry.Text
+				go func() {
+					sc, err := signaling.Connect(a.ServerURL)
+					if err != nil {
+						return
+					}
+					sc.Send(signaling.Message{Type: "register", Name: name})
+					// Wait for welcome
+					for msg := range sc.Recv() {
+						if msg.Type == "welcome" {
+							myID := msg.PlayerID
+							fyne.Do(func() {
+								a.ShowLobby(sc, myID, name, size, komi, msg.Players)
+							})
+							return
+						}
+						if msg.Type == "error" {
+							return
+						}
+					}
+				}()
+			}, a.win)
 	})
 
 	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Servidor: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
@@ -73,8 +101,7 @@ func (a *App) ShowMenu() {
 		widget.NewSeparator(),
 		configRow,
 		localBtn,
-		createBtn,
-		joinBtn,
+		onlineBtn,
 		widget.NewSeparator(),
 		serverLbl,
 	))
@@ -93,124 +120,118 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 	screen.start()
 }
 
-// ShowCreateOnline shows the "Create game" screen: connects to signaling, gets room code.
-func (a *App) ShowCreateOnline(boardSize int, komi float64) {
-	status := widget.NewLabelWithStyle("Conectando...", fyne.TextAlignCenter, fyne.TextStyle{})
-	backBtn := widget.NewButton("← Volver", func() { a.ShowMenu() })
+// ShowLobby displays the player lobby and handles challenge/accept flow.
+func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int, komi float64, initialPlayers []signaling.PlayerInfo) {
+	titleLbl := widget.NewLabelWithStyle("GonzaGo — Lobby", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+	myLbl := widget.NewLabel(fmt.Sprintf("Tú: %s [esperando]", myName))
+
+	playerList := container.NewVBox()
+
+	backBtn := widget.NewButton("← Menú", func() {
+		sc.Close()
+		a.ShowMenu()
+	})
+
+	renderPlayers := func(players []signaling.PlayerInfo) {
+		items := []fyne.CanvasObject{}
+		for _, p := range players {
+			if p.ID == myID {
+				continue // don't show yourself
+			}
+			p := p // capture
+			row := container.NewHBox(
+				widget.NewLabel(p.Name),
+				widget.NewLabel("["+p.Status+"]"),
+			)
+			if p.Status == "waiting" {
+				btn := widget.NewButton("Retar", func() {
+					sc.Send(signaling.Message{Type: "challenge", TargetID: p.ID})
+				})
+				row.Add(btn)
+			}
+			items = append(items, row)
+		}
+		playerList.Objects = items
+		playerList.Refresh()
+	}
+
+	renderPlayers(initialPlayers)
 
 	content := container.NewBorder(
-		container.NewHBox(backBtn), nil, nil, nil,
-		container.NewCenter(container.NewVBox(
-			widget.NewLabelWithStyle("Crear Partida Online", fyne.TextAlignCenter, fyne.TextStyle{Bold: true}),
+		container.NewVBox(
+			container.NewHBox(backBtn),
+			titleLbl,
+			myLbl,
 			widget.NewSeparator(),
-			status,
-		)),
+		),
+		nil, nil, nil,
+		container.NewVScroll(playerList),
 	)
+
 	a.setContent(content)
 
 	go func() {
-		sc, err := signaling.Connect(a.ServerURL)
-		if err != nil {
-			fyne.Do(func() {
-				status.SetText("Error al conectar:\n" + err.Error())
-			})
-			return
-		}
-		sc.Send(signaling.Message{Type: "create"})
-
 		for msg := range sc.Recv() {
 			switch msg.Type {
-			case "created":
-				code := msg.RoomCode
+			case "lobby_update":
+				fyne.Do(func() { renderPlayers(msg.Players) })
+
+			case "challenge_received":
+				cID := msg.ChallengerID
+				cName := msg.Name
 				fyne.Do(func() {
-					status.SetText("Código de sala:\n\n" + code + "\n\nEsperando al oponente...")
+					dialog.ShowConfirm(
+						"Reto recibido",
+						cName+" te reta. ¿Aceptar?",
+						func(accept bool) {
+							sc.Send(signaling.Message{
+								Type:         "challenge_response",
+								ChallengerID: cID,
+								Accept:       accept,
+							})
+						},
+						a.win,
+					)
 				})
-			case "joined":
+
+			case "challenge_accepted":
+				// handled via game_start
+
+			case "game_start":
+				role := msg.Role // "black" or "white"
+				myColor := gamestate.Black
+				if role == "white" {
+					myColor = gamestate.White
+				}
+				sc2 := sc
 				fyne.Do(func() {
-					status.SetText("Oponente conectado. Iniciando WebRTC...")
+					a.doWebRTCHandshake(sc2, myColor, myID, myName, boardSize, komi)
 				})
-				a.doWebRTCHandshake(sc, gamestate.Black, boardSize, komi)
-				return
-			case "peer_left":
+				return // exit lobby loop
+
+			case "opponent_left":
+				// refresh is handled by subsequent lobby_update
+
+			case "error":
+				errText := msg.ErrorText
 				fyne.Do(func() {
-					status.SetText("El oponente se desconectó.")
+					dialog.ShowError(fmt.Errorf("%s", errText), a.win)
 				})
-				return
 			}
 		}
 	}()
 }
 
-// ShowJoinOnline shows the "Join game" screen with a room-code entry.
-func (a *App) ShowJoinOnline() {
-	entry := widget.NewEntry()
-	entry.SetPlaceHolder("alfa-bravo-cobra-delta")
-
-	status := widget.NewLabel("")
-	backBtn := widget.NewButton("← Volver", func() { a.ShowMenu() })
-
-	joinBtn := widget.NewButton("Unirse", nil)
-	joinBtn.Importance = widget.HighImportance
-	joinBtn.OnTapped = func() {
-		code := entry.Text
-		if code == "" {
-			status.SetText("Introduce un código de sala.")
-			return
-		}
-		status.SetText("Conectando...")
-		joinBtn.Disable()
-
-		go func() {
-			sc, err := signaling.Connect(a.ServerURL)
-			if err != nil {
-				fyne.Do(func() {
-					status.SetText("Error: " + err.Error())
-					joinBtn.Enable()
-				})
-				return
-			}
-			sc.Send(signaling.Message{Type: "join", RoomCode: code})
-
-			for msg := range sc.Recv() {
-				switch msg.Type {
-				case "joined":
-					fyne.Do(func() { status.SetText("Conectado. Esperando oferta WebRTC...") })
-					a.doWebRTCHandshake(sc, gamestate.White, 9, 6.5)
-					return
-				case "not_found":
-					fyne.Do(func() {
-						status.SetText("Sala no encontrada o llena.")
-						joinBtn.Enable()
-					})
-					sc.Close()
-					return
-				}
-			}
-		}()
-	}
-
-	form := container.NewVBox(
-		widget.NewLabelWithStyle("Código de sala:", fyne.TextAlignLeading, fyne.TextStyle{}),
-		entry,
-		joinBtn,
-		status,
-	)
-
-	content := container.NewBorder(
-		container.NewHBox(backBtn), nil, nil, nil,
-		container.NewCenter(form),
-	)
-	a.setContent(content)
-}
-
 // doWebRTCHandshake orchestrates the WebRTC offer/answer/ICE exchange
 // via the signaling channel and launches the game screen when the DataChannel opens.
-func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, boardSize int, komi float64) {
+func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, myID, myName string, boardSize int, komi float64) {
 	peer, err := p2p.NewPeer(nil)
 	if err != nil {
 		fyne.Do(func() { a.ShowMenu() })
 		return
 	}
+
+	sigDone := make(chan struct{})
 
 	// Relay local ICE candidates to the peer via signaling.
 	go func() {
@@ -223,6 +244,8 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, b
 				data, _ := json.Marshal(cand)
 				sc.Send(signaling.Message{Type: "ice_candidate", Payload: json.RawMessage(data)})
 			case <-sc.Done():
+				return
+			case <-sigDone:
 				return
 			}
 		}
@@ -238,25 +261,41 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, b
 
 		// Listen for answer + ICE from White.
 		go func() {
-			for msg := range sc.Recv() {
-				a.handleSignalingMsg(peer, msg)
+			for {
+				select {
+				case msg, ok := <-sc.Recv():
+					if !ok {
+						return
+					}
+					a.handleSignalingMsg(peer, msg)
+				case <-sigDone:
+					return
+				}
 			}
 		}()
 	} else {
 		// White: wait for offer, then send answer.
 		go func() {
-			for msg := range sc.Recv() {
-				if msg.Type == "offer" {
-					var sdp string
-					json.Unmarshal(msg.Payload, &sdp)
-					answer, err := peer.HandleOffer(sdp)
-					if err != nil {
+			for {
+				select {
+				case msg, ok := <-sc.Recv():
+					if !ok {
 						return
 					}
-					ansJSON, _ := json.Marshal(answer)
-					sc.Send(signaling.Message{Type: "answer", Payload: json.RawMessage(ansJSON)})
-				} else {
-					a.handleSignalingMsg(peer, msg)
+					if msg.Type == "offer" {
+						var sdp string
+						json.Unmarshal(msg.Payload, &sdp)
+						answer, err := peer.HandleOffer(sdp)
+						if err != nil {
+							return
+						}
+						ansJSON, _ := json.Marshal(answer)
+						sc.Send(signaling.Message{Type: "answer", Payload: json.RawMessage(ansJSON)})
+					} else {
+						a.handleSignalingMsg(peer, msg)
+					}
+				case <-sigDone:
+					return
 				}
 			}
 		}()
@@ -265,7 +304,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, b
 	// Wait for DataChannel to open, then launch the game.
 	go func() {
 		<-peer.Ready()
-		sc.Close()
+		close(sigDone) // stop all signaling read goroutines
 
 		cfg := gamestate.Config{BoardSize: boardSize, Komi: komi, Superko: false}
 
