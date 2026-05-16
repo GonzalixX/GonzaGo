@@ -3,5 +3,4 @@
 *.exe
 *.test
 docs/
-cmd/client/
 cmd/game-cli/
