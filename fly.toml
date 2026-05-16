@@ -1,4 +1,4 @@
-app = "gonzago-server"
+app = "gonzago"
 primary_region = "mad"
 
 [build]

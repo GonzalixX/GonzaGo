@@ -20,6 +20,9 @@ func main() {
 
 	hub := server.NewHub()
 
+	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, "GonzaGo WebRTC Signaling Server")
+	})
 	http.HandleFunc("/ws", hub.ServeWS)
 	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
