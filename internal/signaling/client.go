@@ -2,19 +2,14 @@
 package signaling
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"sync"
-	"time"
 
-	"github.com/gorilla/websocket"
-)
-
-const (
-	writeWait = 10 * time.Second
-	pongWait  = 60 * time.Second
-	pingPeriod = 50 * time.Second
+	"nhooyr.io/websocket"
+	"nhooyr.io/websocket/wsjson"
 )
 
 // PlayerInfo represents a player in the lobby.
@@ -40,27 +35,32 @@ type Message struct {
 
 // Client is a thread-safe WebSocket client to the signaling server.
 type Client struct {
-	conn    *websocket.Conn
-	send    chan Message
-	recv    chan Message
-	done    chan struct{}
-	once    sync.Once
+	conn   *websocket.Conn
+	send   chan Message
+	recv   chan Message
+	done   chan struct{}
+	once   sync.Once
+	cancel context.CancelFunc
 }
 
 // Connect dials the signaling server at serverURL (e.g. "ws://localhost:8080/ws").
 func Connect(serverURL string) (*Client, error) {
-	conn, _, err := websocket.DefaultDialer.Dial(serverURL, nil)
+	conn, _, err := websocket.Dial(context.Background(), serverURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("signaling dial %s: %w", serverURL, err)
 	}
+	conn.SetReadLimit(1 << 20) // 1 MB — suficiente para SDP/ICE
+
+	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
-		conn: conn,
-		send: make(chan Message, 32),
-		recv: make(chan Message, 32),
-		done: make(chan struct{}),
+		conn:   conn,
+		send:   make(chan Message, 32),
+		recv:   make(chan Message, 32),
+		done:   make(chan struct{}),
+		cancel: cancel,
 	}
-	go c.readPump()
-	go c.writePump()
+	go c.readPump(ctx)
+	go c.writePump(ctx)
 	return c, nil
 }
 
@@ -87,59 +87,42 @@ func (c *Client) Done() <-chan struct{} {
 // Close tears down the connection.
 func (c *Client) Close() {
 	c.once.Do(func() {
-		c.conn.Close()
+		c.cancel()
+		c.conn.Close(websocket.StatusNormalClosure, "")
 		close(c.done)
 	})
 }
 
-func (c *Client) readPump() {
+func (c *Client) readPump(ctx context.Context) {
 	defer func() {
 		c.Close()
 		close(c.recv)
 	}()
-	c.conn.SetReadDeadline(time.Now().Add(pongWait))
-	c.conn.SetPongHandler(func(string) error {
-		c.conn.SetReadDeadline(time.Now().Add(pongWait))
-		return nil
-	})
 	for {
-		_, data, err := c.conn.ReadMessage()
-		if err != nil {
-			return
-		}
 		var m Message
-		if err := json.Unmarshal(data, &m); err != nil {
-			log.Printf("signaling: unmarshal error: %v", err)
-			continue
+		if err := wsjson.Read(ctx, c.conn, &m); err != nil {
+			return
 		}
 		select {
 		case c.recv <- m:
-		case <-c.done:
+		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func (c *Client) writePump() {
-	ticker := time.NewTicker(pingPeriod)
-	defer ticker.Stop()
+func (c *Client) writePump(ctx context.Context) {
 	for {
 		select {
 		case m, ok := <-c.send:
-			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
-				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				c.conn.Close(websocket.StatusNormalClosure, "")
 				return
 			}
-			if err := c.conn.WriteJSON(m); err != nil {
+			if err := wsjson.Write(ctx, c.conn, m); err != nil {
 				return
 			}
-		case <-ticker.C:
-			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				return
-			}
-		case <-c.done:
+		case <-ctx.Done():
 			return
 		}
 	}
