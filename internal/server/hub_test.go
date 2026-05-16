@@ -15,7 +15,7 @@ import (
 // newTestHub starts a Hub and returns its test HTTP server.
 func newTestHub(t *testing.T) *httptest.Server {
 	t.Helper()
-	hub := server.NewHub()
+	hub := server.NewHub(nil, nil)
 	go hub.Run()
 	srv := httptest.NewServer(http.HandlerFunc(hub.ServeWS))
 	t.Cleanup(srv.Close)

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gonzabobillo/gonzago/internal/auth"
+	"github.com/gonzabobillo/gonzago/internal/db"
 	"github.com/gorilla/websocket"
 )
 
@@ -26,13 +28,6 @@ var upgrader = websocket.Upgrader{
 }
 
 // SignalMessage is the envelope exchanged between clients and the hub.
-// Type values (client→server): "register", "challenge", "challenge_response",
-//
-//	"game_over", "offer", "answer", "ice_candidate"
-//
-// Type values (server→client): "welcome", "lobby_update", "challenge_received",
-//
-//	"challenge_rejected", "game_start", "opponent_left", "error"
 type SignalMessage struct {
 	Type         string          `json:"type"`
 	PlayerID     string          `json:"player_id,omitempty"`
@@ -44,13 +39,20 @@ type SignalMessage struct {
 	Players      []PlayerInfo    `json:"players,omitempty"`
 	Payload      json.RawMessage `json:"payload,omitempty"`
 	ErrorText    string          `json:"error,omitempty"`
+	// Game result fields — sent by client in game_over, used by server to save to DB.
+	WinnerColor string  `json:"winner_color,omitempty"`
+	BlackScore  float64 `json:"black_score,omitempty"`
+	WhiteScore  float64 `json:"white_score,omitempty"`
+	BoardSize   int     `json:"board_size,omitempty"`
+	Komi        float64 `json:"komi,omitempty"`
 }
 
 // Client wraps a single WebSocket connection.
 type Client struct {
-	conn *websocket.Conn
-	send chan []byte
-	once sync.Once
+	conn   *websocket.Conn
+	send   chan []byte
+	once   sync.Once
+	userID string // set from JWT on connect; empty if auth disabled
 }
 
 func newClient(conn *websocket.Conn) *Client {
@@ -104,27 +106,49 @@ type Hub struct {
 	players     *playerStore
 	challengeMu sync.Mutex
 	challenges  map[string]string // challengerID → targetID
+	db          *db.DB            // nil if DATABASE_URL not set
+	auth        *auth.Client      // nil if auth not configured
 }
 
-// NewHub returns a ready Hub.
-func NewHub() *Hub {
+// NewHub returns a ready Hub. database and authClient may be nil (auth/persistence disabled).
+func NewHub(database *db.DB, authClient *auth.Client) *Hub {
 	return &Hub{
 		players:    newPlayerStore(),
 		challenges: make(map[string]string),
+		db:         database,
+		auth:       authClient,
 	}
 }
 
-// Run is a no-op kept for API compatibility with cmd/server.
+// Run is a no-op kept for API compatibility.
 func (h *Hub) Run() {}
 
 // ServeWS is the HTTP handler for /ws.
+// If auth is configured, requires a valid JWT in the ?token= query parameter.
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
+	var userID string
+	if h.auth != nil {
+		token := r.URL.Query().Get("token")
+		if token == "" {
+			http.Error(w, "missing token", http.StatusUnauthorized)
+			return
+		}
+		var err error
+		userID, _, _, err = h.auth.ValidateToken(token)
+		if err != nil {
+			log.Printf("hub: invalid token: %v", err)
+			http.Error(w, "invalid token", http.StatusUnauthorized)
+			return
+		}
+	}
+
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("hub: upgrade: %v", err)
 		return
 	}
 	c := newClient(conn)
+	c.userID = userID
 	go c.writePump()
 	h.readPump(c)
 }
@@ -158,7 +182,7 @@ func (h *Hub) readPump(c *Client) {
 		case "challenge_response":
 			h.handleChallengeResponse(c, msg)
 		case "game_over":
-			h.handleGameOver(c)
+			h.handleGameOver(c, msg)
 		case "offer", "answer", "ice_candidate":
 			h.handleRelay(c, msg)
 		default:
@@ -177,10 +201,10 @@ func newID() string {
 
 func (h *Hub) handleRegister(c *Client, msg SignalMessage) {
 	if h.players.getByClient(c) != nil {
-		return // already registered — ignore duplicate
+		return
 	}
 	id := newID()
-	p := &Player{ID: id, Name: msg.Name, Status: StatusWaiting, Client: c}
+	p := &Player{ID: id, Name: msg.Name, Status: StatusWaiting, Client: c, UserID: c.userID}
 	h.players.add(p)
 	c.writeJSON(SignalMessage{Type: "welcome", PlayerID: id, Players: h.players.list()})
 	h.broadcastLobbyUpdate(id)
@@ -191,10 +215,8 @@ func (h *Hub) handleChallenge(c *Client, msg SignalMessage) {
 	if challenger == nil {
 		return
 	}
-	// Hold challengeMu while checking target status to prevent TOCTOU.
-	// Lock order is always: challengeMu → playerStore.RLock (consistent with handleChallengeResponse).
 	h.challengeMu.Lock()
-	target := h.players.get(msg.TargetID) // acquires/releases playerStore.RLock inside
+	target := h.players.get(msg.TargetID)
 	if target == nil || target.Status != StatusWaiting {
 		h.challengeMu.Unlock()
 		c.writeJSON(SignalMessage{Type: "error", ErrorText: "jugador no disponible"})
@@ -202,7 +224,6 @@ func (h *Hub) handleChallenge(c *Client, msg SignalMessage) {
 	}
 	h.challenges[challenger.ID] = target.ID
 	h.challengeMu.Unlock()
-	// target.Client and target.Name are immutable after construction — safe to read without lock.
 	target.Client.writeJSON(SignalMessage{
 		Type: "challenge_received", ChallengerID: challenger.ID, Name: challenger.Name,
 	})
@@ -224,7 +245,7 @@ func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
 	}
 	h.challengeMu.Unlock()
 	if !ok || storedTarget != challenged.ID {
-		return // stale or forged response — ignore
+		return
 	}
 
 	if !msg.Accept {
@@ -237,10 +258,35 @@ func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
 	h.broadcastLobbyUpdate("")
 }
 
-func (h *Hub) handleGameOver(c *Client) {
+func (h *Hub) handleGameOver(c *Client, msg SignalMessage) {
 	p := h.players.getByClient(c)
 	if p == nil || p.Status != StatusPlaying {
-		return // idempotent: already waiting, ignore
+		return // idempotent: second game_over hits this and returns
+	}
+	// Save before unpairing so we have both players' UserID and Role.
+	if h.db != nil && msg.WinnerColor != "" && p.UserID != "" {
+		if partner := h.players.get(p.PartnerID); partner != nil && partner.UserID != "" {
+			var blackID, whiteID string
+			if p.Role == "black" {
+				blackID, whiteID = p.UserID, partner.UserID
+			} else {
+				blackID, whiteID = partner.UserID, p.UserID
+			}
+			record := db.GameRecord{
+				BlackPlayerID: blackID,
+				WhitePlayerID: whiteID,
+				WinnerColor:   msg.WinnerColor,
+				BoardSize:     msg.BoardSize,
+				Komi:          msg.Komi,
+				BlackScore:    msg.BlackScore,
+				WhiteScore:    msg.WhiteScore,
+			}
+			go func() {
+				if err := h.db.SaveGame(record); err != nil {
+					log.Printf("hub: save game: %v", err)
+				}
+			}()
+		}
 	}
 	h.players.unpair(p.ID)
 	h.broadcastLobbyUpdate("")
@@ -263,12 +309,11 @@ func (h *Hub) handleDisconnect(c *Client) {
 	if p == nil {
 		return
 	}
-	// Clean up any pending challenge this player is involved in.
 	h.challengeMu.Lock()
-	delete(h.challenges, p.ID) // remove if challenger
+	delete(h.challenges, p.ID)
 	for k, v := range h.challenges {
 		if v == p.ID {
-			delete(h.challenges, k) // remove if target
+			delete(h.challenges, k)
 		}
 	}
 	h.challengeMu.Unlock()
