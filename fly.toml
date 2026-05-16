@@ -1,23 +1,29 @@
-app = "gonzago-server"
-primary_region = "mad"
+# fly.toml app configuration file generated for gonzago on 2026-05-16T16:49:17Z
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+
+app = 'gonzago'
+primary_region = 'cdg'
 
 [build]
 
 [env]
-  GOMEMLIMIT = "200MiB"
+  GOMEMLIMIT = '200MiB'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = true
+  auto_stop_machines = 'stop'
   auto_start_machines = true
 
   [[http_service.checks]]
-    path = "/health"
-    interval = "30s"
-    timeout = "5s"
+    interval = '30s'
+    timeout = '5s'
+    path = '/health'
 
 [[vm]]
-  memory = "256mb"
-  cpu_kind = "shared"
+  memory = '256mb'
+  cpu_kind = 'shared'
   cpus = 1
+  memory_mb = 256
