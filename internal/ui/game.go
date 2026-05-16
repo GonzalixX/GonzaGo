@@ -75,18 +75,18 @@ func (gs *GameScreen) buildWidgets() {
 	gs.phaseLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{})
 	gs.scoreLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 
-	gs.passBtn = widget.NewButton("Pasar", gs.doPass)
-	gs.resignBtn = widget.NewButton("Rendirse", gs.doResign)
+	gs.passBtn = widget.NewButton("Pass", gs.doPass)
+	gs.resignBtn = widget.NewButton("Resign", gs.doResign)
 	gs.resignBtn.Importance = widget.DangerImportance
 
-	gs.acceptBtn = widget.NewButton("✓ Aceptar puntuación", gs.doAcceptScore)
+	gs.acceptBtn = widget.NewButton("✓ Accept Score", gs.doAcceptScore)
 	gs.acceptBtn.Importance = widget.HighImportance
-	gs.rejectBtn = widget.NewButton("✗ Rechazar / Continuar", gs.doRejectScore)
+	gs.rejectBtn = widget.NewButton("✗ Reject / Continue", gs.doRejectScore)
 }
 
 // canvas builds and returns the complete fyne layout for this screen.
 func (gs *GameScreen) canvas() fyne.CanvasObject {
-	backBtn := widget.NewButton("← Menú", func() {
+	backBtn := widget.NewButton("← Menu", func() {
 		if gs.peer != nil {
 			gs.peer.Close()
 		}
@@ -309,26 +309,26 @@ func (gs *GameScreen) refreshUI() {
 	var status string
 	switch phase {
 	case gamestate.PhasePlaying:
-		turn := "Negro"
+		turn := "Black"
 		if toMove == gamestate.White {
-			turn = "Blanco"
+			turn = "White"
 		}
-		status = "Turno: " + turn
+		status = "Turn: " + turn
 		if gs.peer != nil {
-			mine := "Negro"
+			mine := "Black"
 			if gs.myColor == gamestate.White {
-				mine = "Blanco"
+				mine = "White"
 			}
-			status += "\n(Tú eres " + mine + ")"
+			status += "\n(You are " + mine + ")"
 		}
 	case gamestate.PhaseScoring:
-		status = "Fase de puntuación"
+		status = "Scoring phase"
 	case gamestate.PhaseEnded:
-		status = "Partida terminada"
+		status = "Game over"
 	}
 	gs.statusLbl.SetText(status)
 
-	gs.captureLbl.SetText(fmt.Sprintf("Capturas\nNegro: %d   Blanco: %d", blackCap, whiteCap))
+	gs.captureLbl.SetText(fmt.Sprintf("Captures\nBlack: %d   White: %d", blackCap, whiteCap))
 
 	switch phase {
 	case gamestate.PhasePlaying:
@@ -343,15 +343,15 @@ func (gs *GameScreen) refreshUI() {
 	case gamestate.PhaseScoring:
 		accepted := ""
 		if blackAccepted {
-			accepted += "Negro ✓\n"
+			accepted += "Black ✓\n"
 		}
 		if whiteAccepted {
-			accepted += "Blanco ✓"
+			accepted += "White ✓"
 		}
 		if accepted == "" {
-			gs.phaseLbl.SetText("Marca las piedras muertas\nluego acepta la puntuación.")
+			gs.phaseLbl.SetText("Mark dead stones\nthen accept the score.")
 		} else {
-			gs.phaseLbl.SetText("Esperando ambos:\n" + accepted)
+			gs.phaseLbl.SetText("Waiting for both:\n" + accepted)
 		}
 
 		gs.mu.RLock()
@@ -374,20 +374,20 @@ func (gs *GameScreen) refreshUI() {
 		result := scoring.CalculateJapanese(g.Board, g.DeadStones, komi)
 		gs.mu.RUnlock()
 
-		winner := "Negro"
+		winner := "Black"
 		if result.Winner == gamestate.White {
-			winner = "Blanco"
+			winner = "White"
 		}
 		if resigned != gamestate.Empty {
-			loser := "Negro"
+			loser := "Black"
 			if resigned == gamestate.White {
-				loser = "Blanco"
+				loser = "White"
 			}
-			gs.phaseLbl.SetText(fmt.Sprintf("%s se rindió.\nGana %s.", loser, winner))
+			gs.phaseLbl.SetText(fmt.Sprintf("%s resigned.\n%s wins.", loser, winner))
 		} else {
-			gs.phaseLbl.SetText(fmt.Sprintf("Ganador: %s (+%.1f)", winner, result.Margin))
+			gs.phaseLbl.SetText(fmt.Sprintf("Winner: %s (+%.1f)", winner, result.Margin))
 		}
-		gs.scoreLbl.SetText(fmt.Sprintf("Negro: %.1f  Blanco: %.1f", result.BlackScore, result.WhiteScore))
+		gs.scoreLbl.SetText(fmt.Sprintf("Black: %.1f  White: %.1f", result.BlackScore, result.WhiteScore))
 
 		gs.passBtn.Hide()
 		gs.resignBtn.Hide()

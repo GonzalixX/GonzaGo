@@ -2,20 +2,20 @@ package scoring
 
 import "github.com/gonzabobillo/gonzago/internal/gamestate"
 
-// Territory indica a quién pertenece una región vacía del tablero.
+// Territory indicates who owns an empty region of the board.
 type Territory int8
 
 const (
-	TerritoryEmpty     Territory = 0 // no visitado
-	TerritoryBlack     Territory = 1 // rodeado solo por negro
-	TerritoryWhite     Territory = 2 // rodeado solo por blanco
-	TerritoryContested Territory = 3 // rodeado por ambos colores (dame)
+	TerritoryEmpty     Territory = 0 // not visited
+	TerritoryBlack     Territory = 1 // surrounded only by black
+	TerritoryWhite     Territory = 2 // surrounded only by white
+	TerritoryContested Territory = 3 // surrounded by both colors (dame)
 )
 
-// TerritoryMap calcula el mapa de territorios del tablero.
-// Algoritmo flood-fill: para cada región de celdas vacías,
-// determina si está rodeada por un solo color o por ambos.
-// deadStones puede ser nil (no hay piedras muertas).
+// TerritoryMap calculates the territory map of the board.
+// Flood-fill algorithm: for each region of empty cells,
+// determines if it is surrounded by a single color or by both.
+// deadStones may be nil (no dead stones).
 func TerritoryMap(board *gamestate.GameBoard, deadStones map[gamestate.Point]bool) map[gamestate.Point]Territory {
 	if deadStones == nil {
 		deadStones = make(map[gamestate.Point]bool)
@@ -24,22 +24,22 @@ func TerritoryMap(board *gamestate.GameBoard, deadStones map[gamestate.Point]boo
 	visited := make(map[gamestate.Point]bool)
 
 	board.ForEach(func(p gamestate.Point, c gamestate.Color) {
-		// Solo iniciamos flood-fill desde celdas vacías o muertas no visitadas
+		// Only start flood-fill from unvisited empty or dead cells
 		if visited[p] {
 			return
 		}
 		cellColor := c
 		if deadStones[p] {
-			cellColor = gamestate.Empty // piedra muerta = vacía a efectos de territorio
+			cellColor = gamestate.Empty // dead stone = empty for territory purposes
 		}
 		if cellColor != gamestate.Empty {
 			return
 		}
 
-		// Flood-fill para encontrar toda la región vacía
+		// Flood-fill to find the entire empty region
 		region, borderingColors := floodFill(board, p, deadStones, visited)
 
-		// Determinar a quién pertenece la región
+		// Determine who owns the region
 		var t Territory
 		hasBlack := borderingColors[gamestate.Black]
 		hasWhite := borderingColors[gamestate.White]

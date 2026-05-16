@@ -25,14 +25,14 @@ func parseKomi(s string) float64 {
 // ShowMenu renders the main menu screen.
 func (a *App) ShowMenu() {
 	title := widget.NewLabelWithStyle("GonzaGo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	subtitle := widget.NewLabelWithStyle("Juego de Go para dos jugadores", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
+	subtitle := widget.NewLabelWithStyle("Go game for two players", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
 	sizeSelect := widget.NewSelect([]string{"9×9", "13×13", "19×19"}, nil)
 	sizeSelect.SetSelected("9×9")
 
 	komiEntry := widget.NewEntry()
 	komiEntry.SetText("6.5")
-	komiEntry.SetPlaceHolder("komi (ej. 6.5)")
+	komiEntry.SetPlaceHolder("komi (e.g. 6.5)")
 
 	boardSize := func() int {
 		switch sizeSelect.Selected {
@@ -45,19 +45,19 @@ func (a *App) ShowMenu() {
 		}
 	}
 
-	localBtn := widget.NewButton("Jugar Local  (2 jugadores, mismo equipo)", func() {
+	localBtn := widget.NewButton("Play Local (2 players, same device)", func() {
 		a.startLocalGame(boardSize(), parseKomi(komiEntry.Text))
 	})
 	localBtn.Importance = widget.HighImportance
 
-	onlineBtn := widget.NewButton("Jugar Online", func() {
+	onlineBtn := widget.NewButton("Play Online", func() {
 		size := boardSize()
 		komi := parseKomi(komiEntry.Text)
 
 		nameEntry := widget.NewEntry()
-		nameEntry.SetPlaceHolder("Tu nombre")
-		dialog.ShowForm("Nombre", "Conectar", "Cancelar",
-			[]*widget.FormItem{widget.NewFormItem("Nombre", nameEntry)},
+		nameEntry.SetPlaceHolder("Your name")
+		dialog.ShowForm("Name", "Connect", "Cancel",
+			[]*widget.FormItem{widget.NewFormItem("Name", nameEntry)},
 			func(ok bool) {
 				if !ok || nameEntry.Text == "" {
 					return
@@ -84,7 +84,7 @@ func (a *App) ShowMenu() {
 						if msg.Type == "error" {
 							sc.Close()
 							fyne.Do(func() {
-								dialog.ShowError(fmt.Errorf("error del servidor: %s", msg.ErrorText), a.win)
+								dialog.ShowError(fmt.Errorf("server error: %s", msg.ErrorText), a.win)
 							})
 							return
 						}
@@ -93,10 +93,10 @@ func (a *App) ShowMenu() {
 			}, a.win)
 	})
 
-	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Servidor: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
+	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Server: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
 	configRow := container.NewHBox(
-		widget.NewLabel("Tablero:"), sizeSelect,
+		widget.NewLabel("Board:"), sizeSelect,
 		widget.NewLabel("Komi:"), komiEntry,
 	)
 
@@ -128,11 +128,11 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 // ShowLobby displays the player lobby and handles challenge/accept flow.
 func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int, komi float64, initialPlayers []signaling.PlayerInfo) {
 	titleLbl := widget.NewLabelWithStyle("GonzaGo — Lobby", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	myLbl := widget.NewLabel(fmt.Sprintf("Tú: %s [esperando]", myName))
+	myLbl := widget.NewLabel(fmt.Sprintf("You: %s [waiting]", myName))
 
 	playerList := container.NewVBox()
 
-	backBtn := widget.NewButton("← Menú", func() {
+	backBtn := widget.NewButton("← Menu", func() {
 		sc.Close()
 		a.ShowMenu()
 	})
@@ -149,7 +149,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 				widget.NewLabel("["+p.Status+"]"),
 			)
 			if p.Status == "waiting" {
-				btn := widget.NewButton("Retar", func() {
+				btn := widget.NewButton("Challenge", func() {
 					sc.Send(signaling.Message{Type: "challenge", TargetID: p.ID})
 				})
 				row.Add(btn)

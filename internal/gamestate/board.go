@@ -7,7 +7,7 @@ import (
 	"github.com/acityinohio/baduk"
 )
 
-// Color representa el color de una piedra.
+// Color represents the color of a stone.
 type Color int8
 
 const (
@@ -23,17 +23,17 @@ func (c Color) Opponent() Color {
 	return Black
 }
 
-// Point representa una coordenada en el tablero (0-indexed).
+// Point represents a coordinate on the board (0-indexed).
 type Point struct {
 	X, Y int
 }
 
-// Tabla Zobrist: [y][x][colorIndex] donde colorIndex: 0=Black, 1=White.
-// Valores aleatorios fijos generados una sola vez al iniciar el paquete.
+// Zobrist table: [y][x][colorIndex] where colorIndex: 0=Black, 1=White.
+// Fixed random values generated once when the package initializes.
 var zobristTable [19][19][2]uint64
 
 func init() {
-	src := rand.NewSource(0x474f42414455) // semilla fija para reproducibilidad
+	src := rand.NewSource(0x474f42414455) // fixed seed for reproducibility
 	r := rand.New(src)
 	for y := 0; y < 19; y++ {
 		for x := 0; x < 19; x++ {
@@ -43,38 +43,38 @@ func init() {
 	}
 }
 
-// boardCell es un snapshot de una celda del tablero.
+// boardCell is a snapshot of a board cell.
 type boardCell struct{ Black, White, Empty bool }
 
-// boardSnapshot guarda el estado completo del tablero para poder revertir.
+// boardSnapshot saves the complete board state to be able to revert.
 type boardSnapshot [][]boardCell
 
-// GameBoard envuelve baduk.Board añadiendo Ko/Superko, historial y prisioneros.
+// GameBoard wraps baduk.Board adding Ko/Superko, history and prisoners.
 type GameBoard struct {
 	b         baduk.Board
 	size      int
-	prisoners [2]int  // [0]=prisioneros hechos por Black, [1]=por White
-	history   []uint64 // hashes Zobrist después de cada movimiento
+	prisoners [2]int  // [0]=prisoners taken by Black, [1]=by White
+	history   []uint64 // Zobrist hashes after each move
 }
 
-// NewGameBoard crea un tablero de tamaño size (9, 13 o 19).
+// NewGameBoard creates a board of size size (9, 13, or 19).
 func NewGameBoard(size int) (*GameBoard, error) {
 	if size != 9 && size != 13 && size != 19 {
-		return nil, errors.New("tamaño de tablero debe ser 9, 13 o 19")
+		return nil, errors.New("board size must be 9, 13, or 19")
 	}
 	gb := &GameBoard{size: size}
 	if err := gb.b.Init(size); err != nil {
 		return nil, err
 	}
-	// Guardar hash inicial (tablero vacío)
+	// Save initial hash (empty board)
 	gb.history = append(gb.history, gb.ZobristHash())
 	return gb, nil
 }
 
-// Size devuelve el tamaño del tablero.
+// Size returns the size of the board.
 func (gb *GameBoard) Size() int { return gb.size }
 
-// At devuelve el color de la celda en (x, y) (0-indexed).
+// At returns the color of the cell at (x, y) (0-indexed).
 func (gb *GameBoard) At(p Point) Color {
 	piece := gb.b.Grid[p.Y][p.X]
 	switch {

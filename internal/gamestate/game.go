@@ -2,23 +2,23 @@ package gamestate
 
 import "errors"
 
-// Phase representa la fase actual de la partida.
+// Phase represents the current phase of the game.
 type Phase int
 
 const (
-	PhasePlaying Phase = iota // jugando
-	PhaseScoring              // marcando piedras muertas (tras doble pase)
-	PhaseEnded                // partida terminada
+	PhasePlaying Phase = iota // playing
+	PhaseScoring              // marking dead stones (after double pass)
+	PhaseEnded                // game ended
 )
 
-// Config contiene la configuración de una partida.
+// Config contains the configuration of a game.
 type Config struct {
 	BoardSize int
 	Komi      float64
-	Superko   bool // true = superko posicional; false = ko simple
+	Superko   bool // true = positional superko; false = simple ko
 }
 
-// DefaultConfig devuelve una configuración estándar para 19x19.
+// DefaultConfig returns a standard configuration for 19x19.
 func DefaultConfig() Config {
 	return Config{
 		BoardSize: 19,
@@ -27,32 +27,32 @@ func DefaultConfig() Config {
 	}
 }
 
-// GameResult es el resultado básico de una partida.
-// Para el desglose completo de territorio usa scoring.CalculateJapanese.
+// GameResult is the basic result of a game.
+// For a complete territory breakdown use scoring.CalculateJapanese.
 type GameResult struct {
 	Winner  Color
 	Margin  float64
 	Resigned bool
 }
 
-// Game gestiona el flujo completo de una partida de Go.
-// El cálculo de puntuación detallado (territorio, capturas) queda fuera
-// de este paquete para evitar dependencias circulares. Usa scoring.CalculateJapanese.
+// Game manages the complete flow of a Go game.
+// Detailed score calculation (territory, captures) is outside
+// this package to avoid circular dependencies. Use scoring.CalculateJapanese.
 type Game struct {
 	Config            Config
 	Board             *GameBoard
-	ToMove            Color  // turno actual
+	ToMove            Color  // current turn
 	ConsecutivePasses int
 	Phase             Phase
-	DeadStones        map[Point]bool // marcadas como muertas en PhaseScoring
+	DeadStones        map[Point]bool // marked as dead in PhaseScoring
 	BlackAccepted     bool
 	WhiteAccepted     bool
 	Result            *GameResult
-	Resigned          Color // Empty si no hubo renuncia
+	Resigned          Color // Empty if no resignation
 }
 
-// NewGame crea una nueva partida con la configuración dada.
-// Siempre empieza negro.
+// NewGame creates a new game with the given configuration.
+// Black always starts.
 func NewGame(cfg Config) (*Game, error) {
 	board, err := NewGameBoard(cfg.BoardSize)
 	if err != nil {
@@ -66,10 +66,10 @@ func NewGame(cfg Config) (*Game, error) {
 	}, nil
 }
 
-// PlayMove intenta colocar una piedra en p para el color c.
+// PlayMove tries to place a stone at p for color c.
 func (g *Game) PlayMove(p Point, c Color) error {
 	if g.Phase != PhasePlaying {
-		return errors.New("la partida no está en fase de juego")
+		return errors.New("game is not in playing phase")
 	}
 	if c != g.ToMove {
 		return ErrNotYourTurn
@@ -82,11 +82,11 @@ func (g *Game) PlayMove(p Point, c Color) error {
 	return nil
 }
 
-// Pass realiza un pase para el color c.
-// Dos pases consecutivos inician PhaseScoring.
+// Pass makes a pass for color c.
+// Two consecutive passes start PhaseScoring.
 func (g *Game) Pass(c Color) error {
 	if g.Phase != PhasePlaying {
-		return errors.New("la partida no está en fase de juego")
+		return errors.New("game is not in playing phase")
 	}
 	if c != g.ToMove {
 		return ErrNotYourTurn

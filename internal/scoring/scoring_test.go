@@ -6,7 +6,7 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 )
 
-// placeStonesSequentially coloca piedras en el tablero alternando colores según el slice.
+// placeStonesSequentially places stones on the board alternating colors according to the slice.
 func buildBoardWithStones(t *testing.T, size int, stones []struct {
 	p gamestate.Point
 	c gamestate.Color
@@ -25,8 +25,8 @@ func buildBoardWithStones(t *testing.T, size int, stones []struct {
 }
 
 func TestTerritoryMap_ClosedRect(t *testing.T) {
-	// Negro forma un rectángulo cerrado 4x4 en tablero 9x9.
-	// Interior (4 celdas) debe ser TerritoryBlack.
+	// Black forms a closed 4x4 rectangle on a 9x9 board.
+	// Interior (4 cells) should be TerritoryBlack.
 	//
 	//  . . . . . . . . .
 	//  . B B B B . . . .
@@ -39,15 +39,15 @@ func TestTerritoryMap_ClosedRect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Borde superior fila 1, cols 1-4
+	// Top border row 1, cols 1-4
 	for x := 1; x <= 4; x++ {
 		board.PlaceStone(gamestate.Point{x, 1}, gamestate.Black, false)
 	}
-	// Borde inferior fila 4, cols 1-4
+	// Bottom border row 4, cols 1-4
 	for x := 1; x <= 4; x++ {
 		board.PlaceStone(gamestate.Point{x, 4}, gamestate.Black, false)
 	}
-	// Bordes laterales
+	// Side borders
 	board.PlaceStone(gamestate.Point{1, 2}, gamestate.Black, false)
 	board.PlaceStone(gamestate.Point{1, 3}, gamestate.Black, false)
 	board.PlaceStone(gamestate.Point{4, 2}, gamestate.Black, false)

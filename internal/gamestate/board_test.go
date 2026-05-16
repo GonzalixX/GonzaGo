@@ -14,9 +14,9 @@ func TestNewGameBoard(t *testing.T) {
 			t.Errorf("Size() = %d, want %d", gb.Size(), size)
 		}
 	}
-	// Tamaño inválido
+	// Invalid size
 	if _, err := NewGameBoard(7); err == nil {
-		t.Error("esperaba error para tamaño 7")
+		t.Error("expected error for size 7")
 	}
 }
 
@@ -37,25 +37,25 @@ func TestPlaceStone_Occupied(t *testing.T) {
 	p := Point{4, 4}
 	gb.PlaceStone(p, Black, false)
 	if err := gb.PlaceStone(p, White, false); err != ErrOccupied {
-		t.Errorf("esperaba ErrOccupied, got %v", err)
+		t.Errorf("expected ErrOccupied, got %v", err)
 	}
 }
 
 func TestPlaceStone_Capture(t *testing.T) {
-	// Posición clásica de captura de una sola piedra:
+	// Classic single stone capture position:
 	//   . B .
 	//   B W B
 	//   . B .
-	// Al colocar la última negra, la blanca queda sin libertades y es capturada.
+	// Placing the last black stone leaves the white stone with no liberties and it is captured.
 	gb, _ := NewGameBoard(9)
 	center := Point{4, 4}
 
-	// Colocar negras alrededor del centro (dejamos una libertad)
-	gb.PlaceStone(Point{4, 3}, Black, false) // arriba
-	gb.PlaceStone(Point{3, 4}, Black, false) // izquierda
-	gb.PlaceStone(Point{5, 4}, Black, false) // derecha
+	// Place black stones around the center (leaving one liberty)
+	gb.PlaceStone(Point{4, 3}, Black, false) // top
+	gb.PlaceStone(Point{3, 4}, Black, false) // left
+	gb.PlaceStone(Point{5, 4}, Black, false) // right
 
-	// Colocar blanca en el centro
+	// Place white stone in the center
 	gb.PlaceStone(center, White, false)
 
 	// Colocar la última negra (abajo) → debe capturar la blanca

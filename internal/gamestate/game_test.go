@@ -11,10 +11,10 @@ func TestGame_BasicFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.ToMove != Black {
-		t.Error("debe empezar negro")
+		t.Error("black should start")
 	}
 	if g.Phase != PhasePlaying {
-		t.Error("fase inicial debe ser PhasePlaying")
+		t.Error("initial phase should be PhasePlaying")
 	}
 }
 
@@ -25,20 +25,20 @@ func TestGame_AlternateTurns(t *testing.T) {
 		t.Fatalf("PlayMove Black: %v", err)
 	}
 	if g.ToMove != White {
-		t.Error("tras negro, turno debe ser blanco")
+		t.Error("after black, turn should be white")
 	}
 	if err := g.PlayMove(Point{3, 3}, White); err != nil {
 		t.Fatalf("PlayMove White: %v", err)
 	}
 	if g.ToMove != Black {
-		t.Error("tras blanco, turno debe ser negro")
+		t.Error("after white, turn should be black")
 	}
 }
 
 func TestGame_WrongTurn(t *testing.T) {
 	g, _ := NewGame(DefaultConfig())
 	if err := g.PlayMove(Point{4, 4}, White); err != ErrNotYourTurn {
-		t.Errorf("esperaba ErrNotYourTurn, got %v", err)
+		t.Errorf("expected ErrNotYourTurn, got %v", err)
 	}
 }
 
@@ -49,13 +49,13 @@ func TestGame_PassAndScoring(t *testing.T) {
 		t.Fatalf("Pass Black: %v", err)
 	}
 	if g.Phase != PhasePlaying {
-		t.Error("un pase no debe cambiar la fase")
+		t.Error("one pass should not change the phase")
 	}
 	if err := g.Pass(White); err != nil {
 		t.Fatalf("Pass White: %v", err)
 	}
 	if g.Phase != PhaseScoring {
-		t.Errorf("dos pases → PhaseScoring, got %v", g.Phase)
+		t.Errorf("two passes → PhaseScoring, got %v", g.Phase)
 	}
 }
 
@@ -69,14 +69,14 @@ func TestGame_AcceptScore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if done {
-		t.Error("solo un jugador aceptó, no debe terminar")
+		t.Error("only one player accepted, should not end")
 	}
 	done, err = g.AcceptScore(White)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !done {
-		t.Error("ambos aceptaron, debe terminar")
+		t.Error("both accepted, should end")
 	}
 	if g.Phase != PhaseEnded {
 		t.Errorf("Phase = %v, want PhaseEnded", g.Phase)

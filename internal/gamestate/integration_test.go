@@ -7,8 +7,8 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/scoring"
 )
 
-// TestFullGame_EndToEnd simula una partida completa de 9x9 entre dos jugadores,
-// verifica sincronismo de estado y puntuación final correcta.
+// TestFullGame_EndToEnd simulates a full 9x9 game between two players,
+// verifies state synchronization and correct final score.
 func TestFullGame_EndToEnd(t *testing.T) {
 	cfg := gamestate.Config{BoardSize: 9, Komi: 6.5, Superko: false}
 	g, err := gamestate.NewGame(cfg)
@@ -46,16 +46,16 @@ func TestFullGame_EndToEnd(t *testing.T) {
 	}
 
 	if g.Phase != gamestate.PhaseScoring {
-		t.Fatalf("esperaba PhaseScoring, got %v", g.Phase)
+		t.Fatalf("expected PhaseScoring, got %v", g.Phase)
 	}
 
 	done, _ := g.AcceptScore(gamestate.Black)
 	if done {
-		t.Fatal("no debe terminar con solo un jugador")
+		t.Fatal("should not end with only one player")
 	}
 	done, _ = g.AcceptScore(gamestate.White)
 	if !done {
-		t.Fatal("debe terminar cuando ambos aceptan")
+		t.Fatal("should end when both accept")
 	}
 
 	if g.Phase != gamestate.PhaseEnded {

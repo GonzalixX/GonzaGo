@@ -1,5 +1,5 @@
-// game-cli: CLI de dos jugadores locales para probar el motor del juego.
-// Uso: go run ./cmd/game-cli [tamaño] (por defecto 9)
+// game-cli: Local 2-player CLI to test the game engine.
+// Usage: go run ./cmd/game-cli [size] (default 9)
 package main
 
 import (
@@ -29,12 +29,12 @@ func main() {
 
 	g, err := gamestate.NewGame(cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error al crear partida: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error creating game: %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("=== GonzaGo CLI — tablero %dx%d, komi %.1f ===\n", size, size, cfg.Komi)
-	fmt.Println("Comandos: 'X Y' para colocar (ej: '4 4'), 'p' para pasar, 'r' para rendirse, 'q' para salir")
+	fmt.Printf("=== GonzaGo CLI — board %dx%d, komi %.1f ===\n", size, size, cfg.Komi)
+	fmt.Println("Commands: 'X Y' to place (e.g. '4 4'), 'p' to pass, 'r' to resign, 'q' to quit")
 	fmt.Println()
 
 	scanner := bufio.NewScanner(os.Stdin)
@@ -56,7 +56,7 @@ func printBoard(g *gamestate.Game) {
 	size := g.Config.BoardSize
 	board := g.Board
 
-	// Encabezado de columnas
+	// Column header
 	fmt.Print("   ")
 	for x := 0; x < size; x++ {
 		col := colLabel(x)
@@ -89,23 +89,23 @@ func printBoard(g *gamestate.Game) {
 		fmt.Printf(" %d\n", size-y)
 	}
 
-	// Pie de columnas
+	// Column footer
 	fmt.Print("   ")
 	for x := 0; x < size; x++ {
 		fmt.Printf(" %s ", colLabel(x))
 	}
 	fmt.Println()
-	fmt.Printf("Capturas — Negro: %d  Blanco: %d\n",
+	fmt.Printf("Captures — Black: %d  White: %d\n",
 		board.Prisoners(gamestate.Black), board.Prisoners(gamestate.White))
 	fmt.Println()
 }
 
 func promptPlay(g *gamestate.Game, scanner *bufio.Scanner) {
-	color := "Negro"
+	color := "Black"
 	if g.ToMove == gamestate.White {
-		color = "Blanco"
+		color = "White"
 	}
-	fmt.Printf("Turno de %s → ", color)
+	fmt.Printf("Turn for %s → ", color)
 
 	if !scanner.Scan() {
 		os.Exit(0)
@@ -113,33 +113,33 @@ func promptPlay(g *gamestate.Game, scanner *bufio.Scanner) {
 	line := strings.TrimSpace(scanner.Text())
 
 	switch strings.ToLower(line) {
-	case "q", "quit", "salir":
-		fmt.Println("Saliendo.")
+	case "q", "quit":
+		fmt.Println("Exiting.")
 		os.Exit(0)
-	case "p", "pass", "pasar":
+	case "p", "pass":
 		if err := g.Pass(g.ToMove); err != nil {
 			fmt.Printf("Error: %v\n", err)
 		} else {
-			fmt.Printf("%s pasa.\n\n", color)
+			fmt.Printf("%s passes.\n\n", color)
 		}
-	case "r", "resign", "rendirse":
+	case "r", "resign":
 		g.Resign(g.ToMove)
-		fmt.Printf("%s se rinde.\n\n", color)
+		fmt.Printf("%s resigns.\n\n", color)
 	default:
 		p, err := parsePoint(line, g.Config.BoardSize)
 		if err != nil {
-			fmt.Printf("Entrada inválida: %v — usa 'col fila' (ej: 'E 5') o coordenadas numéricas '4 4'\n", err)
+			fmt.Printf("Invalid input: %v — use 'col row' (e.g. 'E 5') or numeric coordinates '4 4'\n", err)
 			return
 		}
 		if err := g.PlayMove(p, g.ToMove); err != nil {
-			fmt.Printf("Movimiento ilegal: %v\n", err)
+			fmt.Printf("Illegal move: %v\n", err)
 		}
 	}
 }
 
 func promptScoring(g *gamestate.Game, scanner *bufio.Scanner) {
-	fmt.Println("=== FASE DE PUNTUACIÓN ===")
-	fmt.Println("Marca las piedras muertas con 'X Y', acepta con 'a', rechaza con 'r'")
+	fmt.Println("=== SCORING PHASE ===")
+	fmt.Println("Mark dead stones with 'X Y', accept with 'a', reject with 'r'")
 	fmt.Print("→ ")
 
 	if !scanner.Scan() {
@@ -148,11 +148,11 @@ func promptScoring(g *gamestate.Game, scanner *bufio.Scanner) {
 	line := strings.TrimSpace(scanner.Text())
 
 	switch strings.ToLower(line) {
-	case "a", "accept", "aceptar":
-		color := "Negro"
+	case "a", "accept":
+		color := "Black"
 		c := gamestate.Black
 		if g.BlackAccepted {
-			color = "Blanco"
+			color = "White"
 			c = gamestate.White
 		}
 		done, err := g.AcceptScore(c)
@@ -160,12 +160,12 @@ func promptScoring(g *gamestate.Game, scanner *bufio.Scanner) {
 			fmt.Printf("Error: %v\n", err)
 			return
 		}
-		fmt.Printf("%s acepta la puntuación.\n", color)
+		fmt.Printf("%s accepts the score.\n", color)
 		if done {
 			return
 		}
-		// Pedir al otro jugador que acepte también
-		fmt.Println("Esperando que el otro jugador acepte...")
+		// Ask the other player to accept too
+		fmt.Println("Waiting for the other player to accept...")
 		fmt.Print("→ ")
 		if !scanner.Scan() {
 			os.Exit(0)
@@ -196,9 +196,9 @@ func promptScoring(g *gamestate.Game, scanner *bufio.Scanner) {
 			fmt.Printf("Error: %v\n", err)
 		} else {
 			if g.DeadStones[p] {
-				fmt.Printf("Piedra en %s marcada como muerta.\n", formatPoint(p, g.Config.BoardSize))
+				fmt.Printf("Stone at %s marked as dead.\n", formatPoint(p, g.Config.BoardSize))
 			} else {
-				fmt.Printf("Piedra en %s desmarcada.\n", formatPoint(p, g.Config.BoardSize))
+				fmt.Printf("Stone at %s unmarked.\n", formatPoint(p, g.Config.BoardSize))
 			}
 		}
 	}
@@ -206,33 +206,33 @@ func promptScoring(g *gamestate.Game, scanner *bufio.Scanner) {
 
 func printResult(g *gamestate.Game) {
 	printBoard(g)
-	fmt.Println("=== PARTIDA TERMINADA ===")
+	fmt.Println("=== GAME OVER ===")
 
 	if g.Resigned != gamestate.Empty {
-		loser := "Negro"
+		loser := "Black"
 		if g.Resigned == gamestate.White {
-			loser = "Blanco"
+			loser = "White"
 		}
-		fmt.Printf("%s se rindió. ", loser)
+		fmt.Printf("%s resigned. ", loser)
 	}
 
-	// Calcular puntuación japonesa
+	// Calculate Japanese score
 	result := scoring.CalculateJapanese(g.Board, g.DeadStones, g.Config.Komi)
 	g.Result = &gamestate.GameResult{Winner: result.Winner}
 
-	winner := "Negro"
+	winner := "Black"
 	if result.Winner == gamestate.White {
-		winner = "Blanco"
+		winner = "White"
 	}
 
-	fmt.Printf("Ganador: %s por %.1f puntos\n", winner, result.Margin)
-	fmt.Printf("Negro: %d territorio + %d capturas = %.1f\n",
+	fmt.Printf("Winner: %s by %.1f points\n", winner, result.Margin)
+	fmt.Printf("Black: %d territory + %d captures = %.1f\n",
 		result.BlackTerritory, result.BlackCaptures, result.BlackScore)
-	fmt.Printf("Blanco: %d territorio + %d capturas + %.1f komi = %.1f\n",
+	fmt.Printf("White: %d territory + %d captures + %.1f komi = %.1f\n",
 		result.WhiteTerritory, result.WhiteCaptures, result.Komi, result.WhiteScore)
 }
 
-// colLabel devuelve la letra de columna en estilo Go (A-T, saltando I).
+// colLabel returns the column letter in Go style (A-T, skipping I).
 func colLabel(x int) string {
 	labels := "ABCDEFGHJKLMNOPQRST"
 	if x < len(labels) {
@@ -241,13 +241,13 @@ func colLabel(x int) string {
 	return "?"
 }
 
-// parsePoint acepta "E 5", "e5", "4 4" (0-indexed) o coordenadas mixtas.
+// parsePoint accepts "E 5", "e5", "4 4" (0-indexed) or mixed coordinates.
 func parsePoint(s string, size int) (gamestate.Point, error) {
 	s = strings.ToUpper(strings.TrimSpace(s))
 	parts := strings.Fields(s)
 
 	if len(parts) == 2 {
-		// Intentar "letra número" (ej: "E 5")
+		// Try "letra número" (ej: "E 5")
 		if len(parts[0]) == 1 && parts[0][0] >= 'A' {
 			col := colIndex(rune(parts[0][0]))
 			row, err := strconv.Atoi(parts[1])
@@ -256,7 +256,7 @@ func parsePoint(s string, size int) (gamestate.Point, error) {
 				return gamestate.Point{X: col, Y: y}, validatePoint(col, y, size)
 			}
 		}
-		// Intentar "x y" numérico (0-indexed)
+		// Try "x y" numérico (0-indexed)
 		x, err1 := strconv.Atoi(parts[0])
 		y, err2 := strconv.Atoi(parts[1])
 		if err1 == nil && err2 == nil {
@@ -264,7 +264,7 @@ func parsePoint(s string, size int) (gamestate.Point, error) {
 		}
 	}
 
-	// Intentar "E5" sin espacio
+	// Try "E5" without space
 	if len(s) >= 2 && s[0] >= 'A' && s[0] <= 'T' {
 		col := colIndex(rune(s[0]))
 		row, err := strconv.Atoi(s[1:])
@@ -274,7 +274,7 @@ func parsePoint(s string, size int) (gamestate.Point, error) {
 		}
 	}
 
-	return gamestate.Point{}, fmt.Errorf("formato inválido '%s'", s)
+	return gamestate.Point{}, fmt.Errorf("invalid format '%s'", s)
 }
 
 func colIndex(r rune) int {
@@ -289,7 +289,7 @@ func colIndex(r rune) int {
 
 func validatePoint(x, y, size int) error {
 	if x < 0 || x >= size || y < 0 || y >= size {
-		return fmt.Errorf("coordenadas fuera del tablero (%d,%d) para tamaño %d", x, y, size)
+		return fmt.Errorf("coordinates out of bounds (%d,%d) para tamaño %d", x, y, size)
 	}
 	return nil
 }
