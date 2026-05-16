@@ -86,6 +86,19 @@ func (s *playerStore) all() []*Player {
 	return out
 }
 
+// snapshot returns the PlayerInfo list and all live Player pointers in a single locked pass.
+func (s *playerStore) snapshot() (infos []PlayerInfo, players []*Player) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	infos = make([]PlayerInfo, 0, len(s.players))
+	players = make([]*Player, 0, len(s.players))
+	for _, p := range s.players {
+		infos = append(infos, PlayerInfo{ID: p.ID, Name: p.Name, Status: p.Status})
+		players = append(players, p)
+	}
+	return
+}
+
 // pair marks both players as playing and sets their PartnerID.
 func (s *playerStore) pair(aID, bID string) {
 	s.mu.Lock()

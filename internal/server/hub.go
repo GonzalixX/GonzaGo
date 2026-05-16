@@ -16,7 +16,7 @@ const (
 	writeWait  = 10 * time.Second
 	pongWait   = 60 * time.Second
 	pingPeriod = 50 * time.Second
-	maxMsg     = 10 * 1024 * 1024
+	maxMsg     = 1 * 1024 * 1024
 )
 
 var upgrader = websocket.Upgrader{
@@ -169,11 +169,16 @@ func (h *Hub) readPump(c *Client) {
 
 func newID() string {
 	b := make([]byte, 8)
-	rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
 	return hex.EncodeToString(b)
 }
 
 func (h *Hub) handleRegister(c *Client, msg SignalMessage) {
+	if h.players.getByClient(c) != nil {
+		return // already registered — ignore duplicate
+	}
 	id := newID()
 	p := &Player{ID: id, Name: msg.Name, Status: StatusWaiting, Client: c}
 	h.players.add(p)
@@ -186,14 +191,18 @@ func (h *Hub) handleChallenge(c *Client, msg SignalMessage) {
 	if challenger == nil {
 		return
 	}
-	target := h.players.get(msg.TargetID)
+	// Hold challengeMu while checking target status to prevent TOCTOU.
+	// Lock order is always: challengeMu → playerStore.RLock (consistent with handleChallengeResponse).
+	h.challengeMu.Lock()
+	target := h.players.get(msg.TargetID) // acquires/releases playerStore.RLock inside
 	if target == nil || target.Status != StatusWaiting {
+		h.challengeMu.Unlock()
 		c.writeJSON(SignalMessage{Type: "error", ErrorText: "jugador no disponible"})
 		return
 	}
-	h.challengeMu.Lock()
 	h.challenges[challenger.ID] = target.ID
 	h.challengeMu.Unlock()
+	// target.Client and target.Name are immutable after construction — safe to read without lock.
 	target.Client.writeJSON(SignalMessage{
 		Type: "challenge_received", ChallengerID: challenger.ID, Name: challenger.Name,
 	})
@@ -209,8 +218,14 @@ func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
 		return
 	}
 	h.challengeMu.Lock()
-	delete(h.challenges, msg.ChallengerID)
+	storedTarget, ok := h.challenges[msg.ChallengerID]
+	if ok {
+		delete(h.challenges, msg.ChallengerID)
+	}
 	h.challengeMu.Unlock()
+	if !ok || storedTarget != challenged.ID {
+		return // stale or forged response — ignore
+	}
 
 	if !msg.Accept {
 		challenger.Client.writeJSON(SignalMessage{Type: "challenge_rejected", Name: challenged.Name})
@@ -248,6 +263,16 @@ func (h *Hub) handleDisconnect(c *Client) {
 	if p == nil {
 		return
 	}
+	// Clean up any pending challenge this player is involved in.
+	h.challengeMu.Lock()
+	delete(h.challenges, p.ID) // remove if challenger
+	for k, v := range h.challenges {
+		if v == p.ID {
+			delete(h.challenges, k) // remove if target
+		}
+	}
+	h.challengeMu.Unlock()
+
 	if p.PartnerID != "" {
 		if partner := h.players.get(p.PartnerID); partner != nil {
 			h.players.unpair(p.ID)
@@ -259,9 +284,9 @@ func (h *Hub) handleDisconnect(c *Client) {
 }
 
 func (h *Hub) broadcastLobbyUpdate(excludeID string) {
-	players := h.players.list()
-	msg := SignalMessage{Type: "lobby_update", Players: players}
-	for _, p := range h.players.all() {
+	infos, players := h.players.snapshot()
+	msg := SignalMessage{Type: "lobby_update", Players: infos}
+	for _, p := range players {
 		if p.ID != excludeID {
 			p.Client.writeJSON(msg)
 		}
