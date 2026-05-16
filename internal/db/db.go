@@ -1,0 +1,113 @@
+package db
+
+import (
+	"database/sql"
+	"time"
+
+	_ "github.com/lib/pq"
+)
+
+type DB struct {
+	sql *sql.DB
+}
+
+type GameRecord struct {
+	BlackPlayerID string
+	WhitePlayerID string
+	WinnerColor   string
+	BoardSize     int
+	Komi          float64
+	BlackScore    float64
+	WhiteScore    float64
+}
+
+type PlayerStat struct {
+	ID          string
+	Name        string
+	GamesPlayed int
+	Wins        int
+}
+
+// Open opens a Neon PostgreSQL connection and runs auto-migration.
+func Open(dsn string) (*DB, error) {
+	sqlDB, err := sql.Open("postgres", dsn)
+	if err != nil {
+		return nil, err
+	}
+	sqlDB.SetMaxOpenConns(5)
+	sqlDB.SetConnMaxLifetime(5 * time.Minute)
+	db := &DB{sql: sqlDB}
+	return db, db.migrate()
+}
+
+func (db *DB) migrate() error {
+	_, err := db.sql.Exec(`
+		CREATE TABLE IF NOT EXISTS users (
+			id         TEXT PRIMARY KEY,
+			name       TEXT NOT NULL,
+			email      TEXT UNIQUE NOT NULL,
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		);
+		CREATE TABLE IF NOT EXISTS games (
+			id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			black_player_id TEXT REFERENCES users(id),
+			white_player_id TEXT REFERENCES users(id),
+			winner_color    TEXT CHECK (winner_color IN ('black', 'white', 'draw')),
+			board_size      INT NOT NULL,
+			komi            REAL NOT NULL,
+			black_score     REAL,
+			white_score     REAL,
+			ended_at        TIMESTAMPTZ DEFAULT NOW()
+		);
+	`)
+	return err
+}
+
+// UpsertUser creates or updates a user row. Safe to call on every login.
+func (db *DB) UpsertUser(id, name, email string) error {
+	_, err := db.sql.Exec(`
+		INSERT INTO users (id, name, email) VALUES ($1, $2, $3)
+		ON CONFLICT (id) DO UPDATE SET name = $2
+	`, id, name, email)
+	return err
+}
+
+// SaveGame records a completed game. Fire-and-forget safe (call in a goroutine).
+func (db *DB) SaveGame(g GameRecord) error {
+	_, err := db.sql.Exec(`
+		INSERT INTO games (black_player_id, white_player_id, winner_color, board_size, komi, black_score, white_score)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, g.BlackPlayerID, g.WhitePlayerID, g.WinnerColor, g.BoardSize, g.Komi, g.BlackScore, g.WhiteScore)
+	return err
+}
+
+// GetStats returns per-player win statistics ordered by wins descending.
+func (db *DB) GetStats() ([]PlayerStat, error) {
+	rows, err := db.sql.Query(`
+		SELECT
+			u.id,
+			u.name,
+			COUNT(g.id) AS games_played,
+			COUNT(CASE
+				WHEN (g.black_player_id = u.id AND g.winner_color = 'black')
+				  OR (g.white_player_id = u.id AND g.winner_color = 'white')
+				THEN 1 END) AS wins
+		FROM users u
+		LEFT JOIN games g ON u.id IN (g.black_player_id, g.white_player_id)
+		GROUP BY u.id, u.name
+		ORDER BY wins DESC, games_played DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var stats []PlayerStat
+	for rows.Next() {
+		var s PlayerStat
+		if err := rows.Scan(&s.ID, &s.Name, &s.GamesPlayed, &s.Wins); err != nil {
+			return nil, err
+		}
+		stats = append(stats, s)
+	}
+	return stats, rows.Err()
+}
