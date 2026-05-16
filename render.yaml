@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: gonzago
+    runtime: docker
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: STACK_AUTH_API_URL
+        sync: false
+      - key: STACK_PROJECT_ID
+        sync: false
+      - key: STACK_SECRET_KEY
+        sync: false
+      - key: WEB_DIR
+        value: /var/www/gonzago
