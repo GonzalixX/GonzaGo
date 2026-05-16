@@ -64,7 +64,11 @@ func (a *App) ShowMenu() {
 				}
 				name := nameEntry.Text
 				go func() {
-					sc, err := signaling.Connect(a.ServerURL)
+					wsURL := a.ServerURL
+					if a.JWT != "" {
+						wsURL += "?token=" + a.JWT
+					}
+					sc, err := signaling.Connect(wsURL)
 					if err != nil {
 						fyne.Do(func() {
 							dialog.ShowError(err, a.win)
