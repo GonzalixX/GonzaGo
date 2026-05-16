@@ -93,7 +93,10 @@ func (c *Client) Close() {
 }
 
 func (c *Client) readPump() {
-	defer c.Close()
+	defer func() {
+		c.Close()
+		close(c.recv)
+	}()
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		c.conn.SetReadDeadline(time.Now().Add(pongWait))

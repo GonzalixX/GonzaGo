@@ -68,6 +68,9 @@ func (a *App) ShowMenu() {
 				go func() {
 					sc, err := signaling.Connect(a.ServerURL)
 					if err != nil {
+						fyne.Do(func() {
+							dialog.ShowError(err, a.win)
+						})
 						return
 					}
 					sc.Send(signaling.Message{Type: "register", Name: name})
@@ -81,6 +84,10 @@ func (a *App) ShowMenu() {
 							return
 						}
 						if msg.Type == "error" {
+							sc.Close()
+							fyne.Do(func() {
+								dialog.ShowError(fmt.Errorf("error del servidor: %s", msg.ErrorText), a.win)
+							})
 							return
 						}
 					}
@@ -203,10 +210,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 				if role == "white" {
 					myColor = gamestate.White
 				}
-				sc2 := sc
-				fyne.Do(func() {
-					a.doWebRTCHandshake(sc2, myColor, myID, myName, boardSize, komi)
-				})
+				go a.doWebRTCHandshake(sc, myColor, myID, myName, boardSize, komi)
 				return // exit lobby loop
 
 			case "opponent_left":
