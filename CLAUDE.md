@@ -69,7 +69,7 @@ A 2-player Go board game with WebRTC P2P connectivity and WebSocket signaling se
 - `internal/scoring/` — territory detection (flood-fill) and Japanese scoring. Imports `gamestate/`.
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
 - `internal/signaling/` — WebSocket client for SDP/ICE relay
-- `internal/server/` — WebSocket signaling server (room management, 4-word codes)
+- `internal/server/` — WebSocket signaling server (player lobby, challenge/accept flow, SDP/ICE relay)
 - `internal/ui/` — fyne UI screens
 
 **Import graph (no cycles):**
@@ -134,6 +134,9 @@ go run ./cmd/client
 3. **Lockstep P2P sync** — both clients run identical deterministic game engine; each sends only their own moves over DataChannel
 4. **Scoring is external to Game** — `gamestate.Game` manages phases/turns, `scoring.CalculateJapanese` computes the score. Caller wires them together.
 5. **Territory via flood-fill** — for each connected empty region, if bordered by only one color → belongs to that color; both colors → contested (dame)
+6. **Lobby-based matchmaking** — players register with a name, see live list of connected players, challenge others. No room codes. Server routes SDP/ICE by `PartnerID` (set when both players accept a challenge).
+7. **sigDone channel pattern** — `doWebRTCHandshake` uses a `sigDone chan struct{}` closed when the DataChannel opens, to cleanly stop all signaling-read goroutines before the game goroutines take over the peer connection.
+8. **sc kept open during game** — the signaling `*Client` is not closed after WebRTC connects; the game screen holds it to send `game_over` when the match ends, then `ShowLobby` reuses the same connection.
 
 ## Common Pitfalls
 
@@ -142,3 +145,23 @@ go run ./cmd/client
 - **Dead stone marking is cooperative** — both players send `dead_mark` messages; both sides toggle the same `map[Point]bool`. Two toggles on the same point = unmark.
 - **`game.Game` is not goroutine-safe** — all mutations must come from a single goroutine (game loop in UI)
 - **Territory map includes dead stone cells** — `TerritoryMap` treats `deadStones` entries as empty for flood-fill purposes
+- **Hub lock order** — always acquire `challengeMu` before `playerStore.mu` (RLock). Reversing the order causes deadlock.
+- **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.
+- **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName)`. For local games pass `nil, "", ""` for the last three.
+
+## Deployment (fly.io)
+
+The server is deployed at `wss://gonzago-server.fly.dev/ws`. To deploy:
+
+```bash
+fly deploy          # from project root (Dockerfile + fly.toml are present)
+fly logs            # verify startup
+fly status          # health check at /health
+```
+
+To run the client against production:
+
+```powershell
+$env:SERVER_URL = "wss://gonzago-server.fly.dev/ws"
+go run ./cmd/client
+```
