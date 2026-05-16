@@ -74,13 +74,19 @@ func (b *BoardWidget) Tapped(ev *fyne.PointEvent) {
 		return
 	}
 	s := b.Size()
-	if s.Width <= 0 {
+	if s.Width <= 0 || s.Height <= 0 {
 		return
 	}
-	margin := s.Width * 0.05
-	step := (s.Width - 2*margin) / float32(b.BoardSize-1)
-	gx := int(math.Round(float64((ev.Position.X - margin) / step)))
-	gy := int(math.Round(float64((ev.Position.Y - margin) / step)))
+	eff := s.Width
+	if s.Height < eff {
+		eff = s.Height
+	}
+	offX := (s.Width - eff) / 2
+	offY := (s.Height - eff) / 2
+	margin := eff * 0.05
+	step := (eff - 2*margin) / float32(b.BoardSize-1)
+	gx := int(math.Round(float64((ev.Position.X - offX - margin) / step)))
+	gy := int(math.Round(float64((ev.Position.Y - offY - margin) / step)))
 	if gx >= 0 && gx < b.BoardSize && gy >= 0 && gy < b.BoardSize {
 		b.OnTap(gx, gy)
 	}
@@ -89,25 +95,36 @@ func (b *BoardWidget) Tapped(ev *fyne.PointEvent) {
 func (b *BoardWidget) draw(pw, ph int) image.Image {
 	img := image.NewRGBA(image.Rect(0, 0, pw, ph))
 
-	margin := float32(pw) * 0.05
-	step := (float32(pw) - 2*margin) / float32(b.BoardSize-1)
+	eff := pw
+	if ph < eff {
+		eff = ph
+	}
+	offX := (pw - eff) / 2
+	offY := (ph - eff) / 2
+
+	margin := float32(eff) * 0.05
+	step := (float32(eff) - 2*margin) / float32(b.BoardSize-1)
 
 	// Background.
 	fillRect(img, 0, 0, pw, ph, colBg)
 
 	// Grid lines.
+	gridX0 := offX + int(margin)
+	gridY0 := offY + int(margin)
+	gridX1 := offX + eff - int(margin)
+	gridY1 := offY + eff - int(margin)
 	for i := 0; i < b.BoardSize; i++ {
-		xi := int(margin + float32(i)*step)
-		yi := int(margin + float32(i)*step)
-		drawLine(img, xi, int(margin), xi, ph-int(margin), colGrid)
-		drawLine(img, int(margin), yi, pw-int(margin), yi, colGrid)
+		xi := offX + int(margin+float32(i)*step)
+		yi := offY + int(margin+float32(i)*step)
+		drawLine(img, xi, gridY0, xi, gridY1, colGrid)
+		drawLine(img, gridX0, yi, gridX1, yi, colGrid)
 	}
 
 	// Star points (hoshi).
 	hr := int(step*0.09) + 1
 	for _, p := range hoshiPoints(b.BoardSize) {
-		cx := int(margin + float32(p[0])*step)
-		cy := int(margin + float32(p[1])*step)
+		cx := offX + int(margin+float32(p[0])*step)
+		cy := offY + int(margin+float32(p[1])*step)
 		fillCircle(img, cx, cy, hr, colGrid)
 	}
 
@@ -121,8 +138,8 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 				if b.GetColor(x, y) != gamestate.Empty {
 					continue
 				}
-				cx := int(margin + float32(x)*step)
-				cy := int(margin + float32(y)*step)
+				cx := offX + int(margin+float32(x)*step)
+				cy := offY + int(margin+float32(y)*step)
 				switch b.TerritoryMap(x, y) {
 				case TerritoryBlack:
 					fillCircle(img, cx, cy, tr, colTerBlack)
@@ -141,8 +158,8 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 				if c == gamestate.Empty {
 					continue
 				}
-				cx := int(margin + float32(x)*step)
-				cy := int(margin + float32(y)*step)
+				cx := offX + int(margin+float32(x)*step)
+				cy := offY + int(margin+float32(y)*step)
 				switch c {
 				case gamestate.Black:
 					fillCircle(img, cx, cy, stoneR, colBlackStone)
@@ -161,8 +178,8 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 
 	// Last-move indicator dot.
 	if b.LastMove != nil && b.GetColor != nil {
-		cx := int(margin + float32(b.LastMove.X)*step)
-		cy := int(margin + float32(b.LastMove.Y)*step)
+		cx := offX + int(margin+float32(b.LastMove.X)*step)
+		cy := offY + int(margin+float32(b.LastMove.Y)*step)
 		dotR := stoneR / 4
 		switch b.GetColor(b.LastMove.X, b.LastMove.Y) {
 		case gamestate.Black:
