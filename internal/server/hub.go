@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -14,7 +16,7 @@ const (
 	writeWait  = 10 * time.Second
 	pongWait   = 60 * time.Second
 	pingPeriod = 50 * time.Second
-	maxMsg     = 64 * 1024
+	maxMsg     = 1 * 1024 * 1024
 )
 
 var upgrader = websocket.Upgrader{
@@ -24,22 +26,31 @@ var upgrader = websocket.Upgrader{
 }
 
 // SignalMessage is the envelope exchanged between clients and the hub.
-// Type values: "create", "created", "join", "joined", "full", "not_found",
+// Type values (client→server): "register", "challenge", "challenge_response",
 //
-//	"offer", "answer", "ice_candidate", "error"
+//	"game_over", "offer", "answer", "ice_candidate"
+//
+// Type values (server→client): "welcome", "lobby_update", "challenge_received",
+//
+//	"challenge_rejected", "game_start", "opponent_left", "error"
 type SignalMessage struct {
-	Type      string          `json:"type"`
-	RoomCode  string          `json:"room_code,omitempty"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	Role      string          `json:"role,omitempty"` // "black" or "white"
-	ErrorText string          `json:"error,omitempty"`
+	Type         string          `json:"type"`
+	PlayerID     string          `json:"player_id,omitempty"`
+	Name         string          `json:"name,omitempty"`
+	TargetID     string          `json:"target_id,omitempty"`
+	ChallengerID string          `json:"challenger_id,omitempty"`
+	Accept       bool            `json:"accept,omitempty"`
+	Role         string          `json:"role,omitempty"`
+	Players      []PlayerInfo    `json:"players,omitempty"`
+	Payload      json.RawMessage `json:"payload,omitempty"`
+	ErrorText    string          `json:"error,omitempty"`
 }
 
 // Client wraps a single WebSocket connection.
 type Client struct {
-	conn  *websocket.Conn
-	send  chan []byte
-	once  sync.Once
+	conn *websocket.Conn
+	send chan []byte
+	once sync.Once
 }
 
 func newClient(conn *websocket.Conn) *Client {
@@ -54,7 +65,7 @@ func (c *Client) writeJSON(v any) {
 	select {
 	case c.send <- data:
 	default:
-		// Slow client: drop the message to avoid blocking.
+		log.Printf("hub: send queue full, dropping message")
 	}
 }
 
@@ -62,7 +73,6 @@ func (c *Client) close() {
 	c.once.Do(func() { close(c.send) })
 }
 
-// writePump serialises all writes to the connection.
 func (c *Client) writePump() {
 	ticker := time.NewTicker(pingPeriod)
 	defer func() {
@@ -89,21 +99,29 @@ func (c *Client) writePump() {
 	}
 }
 
-// Hub handles all incoming WebSocket connections.
+// Hub manages all connected players and pending challenges.
 type Hub struct {
-	rooms *RoomStore
+	players     *playerStore
+	challengeMu sync.Mutex
+	challenges  map[string]string // challengerID → targetID
 }
 
-// NewHub creates a Hub with an empty room store.
+// NewHub returns a ready Hub.
 func NewHub() *Hub {
-	return &Hub{rooms: NewRoomStore()}
+	return &Hub{
+		players:    newPlayerStore(),
+		challenges: make(map[string]string),
+	}
 }
+
+// Run is a no-op kept for API compatibility with cmd/server.
+func (h *Hub) Run() {}
 
 // ServeWS is the HTTP handler for /ws.
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Printf("upgrade: %v", err)
+		log.Printf("hub: upgrade: %v", err)
 		return
 	}
 	c := newClient(conn)
@@ -113,29 +131,16 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 
 func (h *Hub) readPump(c *Client) {
 	defer func() {
-		// Clean up room if this client was in one.
-		if room := h.rooms.FindByClient(c); room != nil {
-			// Notify the peer if present.
-			peer := room.Black
-			if room.Black == c {
-				peer = room.White
-			}
-			if peer != nil {
-				peer.writeJSON(SignalMessage{Type: "peer_left"})
-			}
-			h.rooms.Remove(room.Code)
-		}
+		h.handleDisconnect(c)
 		c.close()
 		c.conn.Close()
 	}()
-
 	c.conn.SetReadLimit(maxMsg)
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		c.conn.SetReadDeadline(time.Now().Add(pongWait))
 		return nil
 	})
-
 	for {
 		_, data, err := c.conn.ReadMessage()
 		if err != nil {
@@ -145,41 +150,145 @@ func (h *Hub) readPump(c *Client) {
 		if err := json.Unmarshal(data, &msg); err != nil {
 			continue
 		}
-		h.dispatch(c, msg)
+		switch msg.Type {
+		case "register":
+			h.handleRegister(c, msg)
+		case "challenge":
+			h.handleChallenge(c, msg)
+		case "challenge_response":
+			h.handleChallengeResponse(c, msg)
+		case "game_over":
+			h.handleGameOver(c)
+		case "offer", "answer", "ice_candidate":
+			h.handleRelay(c, msg)
+		default:
+			log.Printf("hub: unknown message type %q", msg.Type)
+		}
 	}
 }
 
-func (h *Hub) dispatch(c *Client, msg SignalMessage) {
-	switch msg.Type {
-	case "create":
-		room := h.rooms.Create(c)
-		c.writeJSON(SignalMessage{Type: "created", RoomCode: room.Code, Role: "black"})
+func newID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+	return hex.EncodeToString(b)
+}
 
-	case "join":
-		room := h.rooms.Join(msg.RoomCode, c)
-		if room == nil {
-			c.writeJSON(SignalMessage{Type: "not_found", ErrorText: "sala no encontrada o llena"})
-			return
-		}
-		// Notify both players.
-		c.writeJSON(SignalMessage{Type: "joined", RoomCode: room.Code, Role: "white"})
-		room.Black.writeJSON(SignalMessage{Type: "joined", RoomCode: room.Code, Role: "black"})
+func (h *Hub) handleRegister(c *Client, msg SignalMessage) {
+	if h.players.getByClient(c) != nil {
+		return // already registered — ignore duplicate
+	}
+	id := newID()
+	p := &Player{ID: id, Name: msg.Name, Status: StatusWaiting, Client: c}
+	h.players.add(p)
+	c.writeJSON(SignalMessage{Type: "welcome", PlayerID: id, Players: h.players.list()})
+	h.broadcastLobbyUpdate(id)
+}
 
-	case "offer", "answer", "ice_candidate":
-		// Relay to the peer in the same room.
-		room := h.rooms.FindByClient(c)
-		if room == nil {
-			return
-		}
-		peer := room.White
-		if room.White == c {
-			peer = room.Black
-		}
-		if peer != nil {
-			peer.writeJSON(msg)
-		}
+func (h *Hub) handleChallenge(c *Client, msg SignalMessage) {
+	challenger := h.players.getByClient(c)
+	if challenger == nil {
+		return
+	}
+	// Hold challengeMu while checking target status to prevent TOCTOU.
+	// Lock order is always: challengeMu → playerStore.RLock (consistent with handleChallengeResponse).
+	h.challengeMu.Lock()
+	target := h.players.get(msg.TargetID) // acquires/releases playerStore.RLock inside
+	if target == nil || target.Status != StatusWaiting {
+		h.challengeMu.Unlock()
+		c.writeJSON(SignalMessage{Type: "error", ErrorText: "jugador no disponible"})
+		return
+	}
+	h.challenges[challenger.ID] = target.ID
+	h.challengeMu.Unlock()
+	// target.Client and target.Name are immutable after construction — safe to read without lock.
+	target.Client.writeJSON(SignalMessage{
+		Type: "challenge_received", ChallengerID: challenger.ID, Name: challenger.Name,
+	})
+}
 
-	default:
-		log.Printf("hub: unknown message type %q", msg.Type)
+func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
+	challenged := h.players.getByClient(c)
+	if challenged == nil {
+		return
+	}
+	challenger := h.players.get(msg.ChallengerID)
+	if challenger == nil {
+		return
+	}
+	h.challengeMu.Lock()
+	storedTarget, ok := h.challenges[msg.ChallengerID]
+	if ok {
+		delete(h.challenges, msg.ChallengerID)
+	}
+	h.challengeMu.Unlock()
+	if !ok || storedTarget != challenged.ID {
+		return // stale or forged response — ignore
+	}
+
+	if !msg.Accept {
+		challenger.Client.writeJSON(SignalMessage{Type: "challenge_rejected", Name: challenged.Name})
+		return
+	}
+	h.players.pair(challenger.ID, challenged.ID)
+	challenger.Client.writeJSON(SignalMessage{Type: "game_start", Role: "black"})
+	challenged.Client.writeJSON(SignalMessage{Type: "game_start", Role: "white"})
+	h.broadcastLobbyUpdate("")
+}
+
+func (h *Hub) handleGameOver(c *Client) {
+	p := h.players.getByClient(c)
+	if p == nil || p.Status != StatusPlaying {
+		return // idempotent: already waiting, ignore
+	}
+	h.players.unpair(p.ID)
+	h.broadcastLobbyUpdate("")
+}
+
+func (h *Hub) handleRelay(c *Client, msg SignalMessage) {
+	sender := h.players.getByClient(c)
+	if sender == nil || sender.PartnerID == "" {
+		return
+	}
+	partner := h.players.get(sender.PartnerID)
+	if partner == nil {
+		return
+	}
+	partner.Client.writeJSON(msg)
+}
+
+func (h *Hub) handleDisconnect(c *Client) {
+	p := h.players.getByClient(c)
+	if p == nil {
+		return
+	}
+	// Clean up any pending challenge this player is involved in.
+	h.challengeMu.Lock()
+	delete(h.challenges, p.ID) // remove if challenger
+	for k, v := range h.challenges {
+		if v == p.ID {
+			delete(h.challenges, k) // remove if target
+		}
+	}
+	h.challengeMu.Unlock()
+
+	if p.PartnerID != "" {
+		if partner := h.players.get(p.PartnerID); partner != nil {
+			h.players.unpair(p.ID)
+			partner.Client.writeJSON(SignalMessage{Type: "opponent_left"})
+		}
+	}
+	h.players.remove(p.ID)
+	h.broadcastLobbyUpdate("")
+}
+
+func (h *Hub) broadcastLobbyUpdate(excludeID string) {
+	infos, players := h.players.snapshot()
+	msg := SignalMessage{Type: "lobby_update", Players: infos}
+	for _, p := range players {
+		if p.ID != excludeID {
+			p.Client.writeJSON(msg)
+		}
 	}
 }

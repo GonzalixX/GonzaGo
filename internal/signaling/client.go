@@ -17,13 +17,25 @@ const (
 	pingPeriod = 50 * time.Second
 )
 
+// PlayerInfo represents a player in the lobby.
+type PlayerInfo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
 // Message mirrors server.SignalMessage (kept in sync manually to avoid import cycle).
 type Message struct {
-	Type      string          `json:"type"`
-	RoomCode  string          `json:"room_code,omitempty"`
-	Payload   json.RawMessage `json:"payload,omitempty"`
-	Role      string          `json:"role,omitempty"`
-	ErrorText string          `json:"error,omitempty"`
+	Type         string          `json:"type"`
+	PlayerID     string          `json:"player_id,omitempty"`
+	Name         string          `json:"name,omitempty"`
+	TargetID     string          `json:"target_id,omitempty"`
+	ChallengerID string          `json:"challenger_id,omitempty"`
+	Accept       bool            `json:"accept,omitempty"`
+	Role         string          `json:"role,omitempty"`
+	Players      []PlayerInfo    `json:"players,omitempty"`
+	Payload      json.RawMessage `json:"payload,omitempty"`
+	ErrorText    string          `json:"error,omitempty"`
 }
 
 // Client is a thread-safe WebSocket client to the signaling server.
@@ -81,7 +93,10 @@ func (c *Client) Close() {
 }
 
 func (c *Client) readPump() {
-	defer c.Close()
+	defer func() {
+		c.Close()
+		close(c.recv)
+	}()
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		c.conn.SetReadDeadline(time.Now().Add(pongWait))
