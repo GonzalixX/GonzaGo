@@ -397,10 +397,36 @@ func (gs *GameScreen) refreshUI() {
 		// For online games: send game_over once and return to lobby.
 		if gs.peer != nil && gs.sig != nil {
 			gs.gameOverOnce.Do(func() {
-				gs.sig.Send(signaling.Message{Type: "game_over"})
+				gs.mu.RLock()
+				result := scoring.CalculateJapanese(gs.game.Board, gs.game.DeadStones, gs.game.Config.Komi)
+				resigned := gs.game.Resigned
+				boardSize := gs.game.Config.BoardSize
+				komi := gs.game.Config.Komi
+				gs.mu.RUnlock()
+
+				winnerColor := "draw"
+				if resigned != gamestate.Empty {
+					if resigned == gamestate.Black {
+						winnerColor = "white"
+					} else {
+						winnerColor = "black"
+					}
+				} else if result.Winner == gamestate.Black {
+					winnerColor = "black"
+				} else if result.Winner == gamestate.White {
+					winnerColor = "white"
+				}
+
+				gs.sig.Send(signaling.Message{
+					Type:        "game_over",
+					WinnerColor: winnerColor,
+					BlackScore:  result.BlackScore,
+					WhiteScore:  result.WhiteScore,
+					BoardSize:   boardSize,
+					Komi:        komi,
+				})
+
 				time.AfterFunc(4*time.Second, func() {
-					boardSize := gs.game.Config.BoardSize
-					komi := gs.game.Config.Komi
 					fyne.Do(func() {
 						gs.peer.Close()
 						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, boardSize, komi, nil)
