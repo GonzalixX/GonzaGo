@@ -168,3 +168,60 @@ func TestGame_PlayAfterEnd(t *testing.T) {
 		t.Error("no debe poder jugar después de terminar")
 	}
 }
+
+func TestGame_DoublePasse_Must_Not_End(t *testing.T) {
+	// Verificación exhaustiva: doble pase NUNCA debe llegar a PhaseEnded
+	// Solo AcceptScore() con ambos jugadores puede terminar la partida
+	g, _ := NewGame(Config{BoardSize: 9, Komi: 6.5})
+
+	if g.Phase != PhasePlaying {
+		t.Fatalf("Initial phase should be PhasePlaying, got %v", g.Phase)
+	}
+
+	// First pass (Negro)
+	err := g.Pass(Black)
+	if err != nil {
+		t.Fatalf("First pass should not error: %v", err)
+	}
+	if g.Phase != PhasePlaying {
+		t.Errorf("After first pass, Phase should still be PhasePlaying, got %v", g.Phase)
+	}
+	if g.ConsecutivePasses != 1 {
+		t.Errorf("After first pass, ConsecutivePasses should be 1, got %d", g.ConsecutivePasses)
+	}
+
+	// Second pass (Blanco)
+	err = g.Pass(White)
+	if err != nil {
+		t.Fatalf("Second pass should not error: %v", err)
+	}
+
+	// CRITICAL CHECK: After double pass, Phase must be PhaseScoring, NOT PhaseEnded
+	if g.Phase != PhaseScoring {
+		t.Errorf("After double pass, Phase should be PhaseScoring, got %v", g.Phase)
+	}
+	if g.Phase == PhaseEnded {
+		t.Fatal("CRITICAL BUG: Double pass must NOT transition to PhaseEnded")
+	}
+	if g.ConsecutivePasses != 2 {
+		t.Errorf("After second pass, ConsecutivePasses should be 2, got %d", g.ConsecutivePasses)
+	}
+
+	// Only AcceptScore with both players can reach PhaseEnded
+	g.AcceptScore(Black)
+	if g.Phase != PhaseScoring {
+		t.Error("After one AcceptScore, Phase should still be PhaseScoring")
+	}
+
+	// Now both accept
+	finished, err := g.AcceptScore(White)
+	if err != nil {
+		t.Fatalf("Second AcceptScore should not error: %v", err)
+	}
+	if !finished {
+		t.Error("Second AcceptScore should return finished=true")
+	}
+	if g.Phase != PhaseEnded {
+		t.Errorf("After both AcceptScore, Phase should be PhaseEnded, got %v", g.Phase)
+	}
+}
