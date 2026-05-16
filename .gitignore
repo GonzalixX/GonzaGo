@@ -1,0 +1,19 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Build output
+/bin/
+/dist/
+
+# Logs & temp
+logs/
+*.log
+err.txt
+out.txt
+test_input.txt
+
+# Claude Code internals
+.claude/
