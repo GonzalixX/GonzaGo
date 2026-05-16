@@ -40,15 +40,20 @@ func Open(dsn string) (*DB, error) {
 	return db, db.migrate()
 }
 
+// Close closes the database connection.
+func (db *DB) Close() error {
+	return db.sql.Close()
+}
+
 func (db *DB) migrate() error {
-	_, err := db.sql.Exec(`
-		CREATE TABLE IF NOT EXISTS users (
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS users (
 			id         TEXT PRIMARY KEY,
 			name       TEXT NOT NULL,
 			email      TEXT UNIQUE NOT NULL,
 			created_at TIMESTAMPTZ DEFAULT NOW()
-		);
-		CREATE TABLE IF NOT EXISTS games (
+		)`,
+		`CREATE TABLE IF NOT EXISTS games (
 			id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			black_player_id TEXT REFERENCES users(id),
 			white_player_id TEXT REFERENCES users(id),
@@ -58,16 +63,21 @@ func (db *DB) migrate() error {
 			black_score     REAL,
 			white_score     REAL,
 			ended_at        TIMESTAMPTZ DEFAULT NOW()
-		);
-	`)
-	return err
+		)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.sql.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpsertUser creates or updates a user row. Safe to call on every login.
 func (db *DB) UpsertUser(id, name, email string) error {
 	_, err := db.sql.Exec(`
 		INSERT INTO users (id, name, email) VALUES ($1, $2, $3)
-		ON CONFLICT (id) DO UPDATE SET name = $2
+		ON CONFLICT (id) DO UPDATE SET name = $2, email = $3
 	`, id, name, email)
 	return err
 }
