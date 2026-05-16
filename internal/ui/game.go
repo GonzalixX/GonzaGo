@@ -402,6 +402,7 @@ func (gs *GameScreen) refreshUI() {
 					boardSize := gs.game.Config.BoardSize
 					komi := gs.game.Config.Komi
 					fyne.Do(func() {
+						gs.peer.Close()
 						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, boardSize, komi, nil)
 					})
 				})

@@ -309,7 +309,11 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 		case <-peer.Ready():
 			// DataChannel opened — proceed to game launch.
 		case <-sc.Done():
-			// Signaling closed before DataChannel opened (e.g. network failure).
+			peer.Close()
+			fyne.Do(func() {
+				dialog.ShowError(fmt.Errorf("conexión perdida antes de iniciar la partida"), a.win)
+				a.ShowMenu()
+			})
 			return
 		}
 		close(sigDone) // stop all signaling read goroutines
