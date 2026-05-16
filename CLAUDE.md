@@ -56,21 +56,29 @@ For multi-step tasks, state a brief plan:
 
 ## Project: GonzaGo
 
-A 2-player Go board game with WebRTC P2P connectivity and WebSocket signaling server. Native desktop GUI with fyne.
+A 2-player Go board game — playable in the browser (WebAssembly) or as a native desktop app (Fyne). WebRTC P2P gameplay with a WebSocket signaling server deployed on Fly.io.
+
+Live at: **https://gonzago.fly.dev**
 
 ## Architecture Overview
 
-**Two binaries:**
-- `cmd/client` — fyne GUI app (native desktop)
-- `cmd/server` — minimal WebSocket signaling server
+**Clients (same codebase, two build targets):**
+- `cmd/client` + `//go:build !js` → native desktop binary (Fyne, requires CGO)
+- `cmd/client` + `//go:build js` → WebAssembly binary served from the server
+
+**Server (`cmd/server`) has two roles:**
+1. **Static file host** — serves `gonzago.wasm`, `wasm_exec.js`, `index.html` from `WEB_DIR` (default `./web`; Docker: `/var/www/gonzago`)
+2. **WebRTC signaling** — relays SDP offers/answers and ICE candidates at `/ws` so players can establish P2P connections
+
+Once the WebRTC DataChannel opens, all game moves go P2P — the server is not involved.
 
 **Core packages (build order):**
 - `internal/gamestate/` — game engine: `GameBoard` (wraps `acityinohio/baduk`), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
 - `internal/scoring/` — territory detection (flood-fill) and Japanese scoring. Imports `gamestate/`.
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
-- `internal/signaling/` — WebSocket client for SDP/ICE relay
+- `internal/signaling/` — WebSocket client using `nhooyr.io/websocket` (works in both native and WASM — detects environment automatically)
 - `internal/server/` — WebSocket signaling server (player lobby, challenge/accept flow, SDP/ICE relay)
-- `internal/ui/` — fyne UI screens
+- `internal/ui/` — Fyne UI screens
 
 **Import graph (no cycles):**
 ```
@@ -80,13 +88,17 @@ scoring → gamestate
 gamestate → baduk (external)
 ```
 
+**WASM entry point (`cmd/client/main_js.go`):** derives the WebSocket URL from `window.location` so the same binary works on localhost and in production without configuration.
+
+**WebSocket library:** `nhooyr.io/websocket` replaces `gorilla/websocket` in the signaling client because gorilla doesn't compile to WASM. The server still uses gorilla (server-side, no WASM needed). Both speak standard WebSocket protocol — compatible.
+
 **Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` directly. After `AcceptScore()` returns `finished=true`, the caller (CLI or UI) computes the score via `scoring.CalculateJapanese(g.Board, g.DeadStones, g.Config.Komi)` and may store it in `g.Result`.
 
 **Baduk integration notes:**
 - `acityinohio/baduk` coordinates are **0-indexed** (0 to Size-1), despite what the docs say
 - `baduk.Board.Grid[y][x]` — Y is row, X is column
 - Baduk handles captures automatically but does NOT count prisoners, detect Ko, or prevent suicide
-- `GameBoard.PlaceStone` detects suicude and Ko by snapshotting the board before/after each move
+- `GameBoard.PlaceStone` detects suicide and Ko by snapshotting the board before/after each move
 - Zobrist hash is computed with full board scan O(n²) = 361 ops max for 19×19 — acceptable
 
 ## Setup (first time)
@@ -109,6 +121,7 @@ go mod tidy
 ```powershell
 go test ./internal/gamestate/... -v
 go test ./internal/scoring/... -v
+go test ./internal/server/... -v
 ```
 
 **Phase 2 — CLI game:**
@@ -116,12 +129,21 @@ go test ./internal/scoring/... -v
 go run ./cmd/game-cli
 ```
 
-**Phase 3 — Signaling server:**
+**Phase 3 — Server + web client (local dev):**
 ```powershell
+# Build WASM first
+$env:GOOS="js"; $env:GOARCH="wasm"
+go build -o web/gonzago.wasm ./cmd/client
+$env:GOOS=""; $env:GOARCH=""
+$goroot = go env GOROOT
+Copy-Item "$goroot\lib\wasm\wasm_exec.js" web\   # Go 1.21+ path
+
+# Run server (serves /ws + static files from ./web)
 go run ./cmd/server
+# → open http://localhost:8080
 ```
 
-**Phase 4 — Full GUI app (requires CGO + MinGW):**
+**Phase 4 — Desktop client (requires CGO + MinGW):**
 ```powershell
 $env:CGO_ENABLED=1
 go run ./cmd/client
@@ -151,17 +173,33 @@ go run ./cmd/client
 
 ## Deployment (fly.io)
 
-The server is deployed at `wss://gonzago-server.fly.dev/ws`. To deploy:
+The server and web client are deployed together at **https://gonzago.fly.dev**.
+
+The Dockerfile builds both in a single multi-stage build:
+1. `go build ./cmd/server` → server binary
+2. `GOOS=js GOARCH=wasm go build ./cmd/client` → `gonzago.wasm`
+3. Copies `wasm_exec.js` from `$(go env GOROOT)/lib/wasm/`
+4. Final Alpine image: server binary + web files at `/var/www/gonzago/`
+
+The server reads `WEB_DIR=/var/www/gonzago` (set in fly.toml `[env]`) to locate the static files.
 
 ```bash
-fly deploy          # from project root (Dockerfile + fly.toml are present)
-fly logs            # verify startup
-fly status          # health check at /health
+fly deploy          # builds + deploys from project root
+fly logs            # tail logs
+fly status          # check machine state; health check at /health
 ```
 
-To run the client against production:
+## Client Configuration
 
-```powershell
-$env:SERVER_URL = "wss://gonzago-server.fly.dev/ws"
-go run ./cmd/client
-```
+**Web client (WASM):** no configuration needed — derives the WebSocket URL from `window.location` automatically (`main_js.go`).
+
+**Desktop client:** connects to `wss://gonzago.fly.dev/ws` by default.
+
+To override for local dev:
+1. Edit `.env` in project root: `SERVER_URL=ws://localhost:8080/ws`
+2. Or set env var: `$env:SERVER_URL = "ws://localhost:8080/ws"`
+3. Or pass as arg: `go run ./cmd/client "ws://localhost:8080/ws"`
+
+**Priority:** CLI arg → `SERVER_URL` env var → `.env` file → hardcoded default
+
+See `.env.example` for the configuration template.
