@@ -15,14 +15,19 @@ type App struct {
 	UserName  string // set after successful login
 }
 
-// NewApp creates the main window and shows the login screen.
-func NewApp(a fyne.App, serverURL string) *App {
+// NewApp creates the main window. If resetToken is non-empty (WASM reset-password flow),
+// shows the reset-password screen; otherwise shows the login screen.
+func NewApp(a fyne.App, serverURL, resetToken string) *App {
 	win := a.NewWindow("GonzaGo")
 	win.Resize(fyne.NewSize(960, 760))
 	win.SetMaster()
 
 	app := &App{fyneApp: a, win: win, ServerURL: serverURL}
-	app.ShowLogin()
+	if resetToken != "" {
+		app.ShowResetPassword(resetToken)
+	} else {
+		app.ShowLogin()
+	}
 	return app
 }
 

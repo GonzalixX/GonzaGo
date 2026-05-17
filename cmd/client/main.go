@@ -24,10 +24,10 @@ func main() {
 		serverURL = os.Args[1]
 	}
 	if serverURL == "" {
-		serverURL = "wss://gonzago.fly.dev/ws"
+		serverURL = "wss://gonzago.onrender.com/ws"
 	}
 
 	a := app.NewWithID("com.gonzabobillo.gonzago")
 	a.SetIcon(resourceIconPng)
-	ui.NewApp(a, serverURL).Run()
+	ui.NewApp(a, serverURL, "").Run()
 }
