@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -12,12 +13,19 @@ import (
 // Configure NEON_AUTH_URL from Neon Console → Auth → Auth URL.
 type Client struct {
 	baseURL string
+	origin  string // derived from baseURL; required by Better Auth CSRF check
 	http    *http.Client
 }
 
 func New(baseURL string) *Client {
+	// derive origin (scheme + host) from the auth URL
+	origin := baseURL
+	if u, err := url.Parse(baseURL); err == nil {
+		origin = u.Scheme + "://" + u.Host
+	}
 	return &Client{
 		baseURL: baseURL,
+		origin:  origin,
 		http:    &http.Client{Timeout: 10 * time.Second},
 	}
 }
@@ -39,7 +47,7 @@ func (c *Client) Register(email, password, name string) (userID, token string, e
 		"name":     name,
 	})
 	req, _ := http.NewRequest(http.MethodPost, c.baseURL+"/sign-up/email", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	c.setHeaders(req)
 	var resp authResponse
 	if err := c.do(req, &resp); err != nil {
 		return "", "", err
@@ -57,7 +65,7 @@ func (c *Client) Login(email, password string) (userID, name, token string, err 
 		"password": password,
 	})
 	req, _ := http.NewRequest(http.MethodPost, c.baseURL+"/sign-in/email", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	c.setHeaders(req)
 	var resp authResponse
 	if err := c.do(req, &resp); err != nil {
 		return "", "", "", err
@@ -66,6 +74,11 @@ func (c *Client) Login(email, password string) (userID, name, token string, err 
 		return "", "", "", fmt.Errorf("auth: empty token or user ID in login response")
 	}
 	return resp.User.ID, resp.User.Name, resp.Token, nil
+}
+
+func (c *Client) setHeaders(req *http.Request) {
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", c.origin)
 }
 
 func (c *Client) do(req *http.Request, out any) error {

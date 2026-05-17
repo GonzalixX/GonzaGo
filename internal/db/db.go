@@ -78,10 +78,10 @@ func (db *DB) migrate() error {
 // Neon Auth (Better Auth) stores sessions in neon_auth.session and users in neon_auth."user".
 func (db *DB) ValidateSession(token string) (userID, email, name string, err error) {
 	row := db.sql.QueryRow(`
-		SELECT s.user_id, u.email, u.name
+		SELECT s."userId", u.email, u.name
 		FROM neon_auth.session s
-		JOIN neon_auth."user" u ON u.id = s.user_id
-		WHERE s.token = $1 AND s.expires_at > NOW()
+		JOIN neon_auth."user" u ON u.id = s."userId"
+		WHERE s.token = $1 AND s."expiresAt" > NOW()
 	`, token)
 	err = row.Scan(&userID, &email, &name)
 	if err == sql.ErrNoRows {
