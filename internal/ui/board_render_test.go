@@ -41,10 +41,10 @@ func TestBoardRender(t *testing.T) {
 	f.Close()
 	t.Logf("Board image saved to testdata_board.png")
 
-	// Verify background pixel at top-left corner is the warm tan color.
+	// Verify background pixel at top-left corner is the deep violet color.
 	bg := rgba.RGBAAt(2, 2)
-	if bg.R < 180 || bg.G < 140 || bg.B > 120 {
-		t.Errorf("background pixel (2,2) = %v, expected warm tan", bg)
+	if bg.R > 80 || bg.G > 60 || bg.B < 50 {
+		t.Errorf("background pixel (2,2) = %v, expected deep violet", bg)
 	}
 
 	// Cell (4,4) has a black stone. Check a pixel slightly off-center (avoiding
