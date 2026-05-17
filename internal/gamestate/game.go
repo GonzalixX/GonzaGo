@@ -99,10 +99,10 @@ func (g *Game) Pass(c Color) error {
 	return nil
 }
 
-// Resign el color c renuncia a la partida.
+// Resign marks the game as ended with the given color resigning.
 func (g *Game) Resign(c Color) error {
 	if g.Phase == PhaseEnded {
-		return errors.New("la partida ya terminó")
+		return errors.New("game is already over")
 	}
 	g.Resigned = c
 	g.Phase = PhaseEnded
@@ -110,15 +110,15 @@ func (g *Game) Resign(c Color) error {
 	return nil
 }
 
-// ToggleDeadStone marca o desmarca una piedra como muerta (PhaseScoring).
-// Ambos jugadores llaman de forma cooperativa; el mismo punto alterna su estado.
-// Se resetean las aceptaciones al cambiar las marcas.
+// ToggleDeadStone marks or unmarks a stone as dead (PhaseScoring).
+// Both players call cooperatively; the same point toggles its state.
+// Acceptances are reset when dead stone marks change.
 func (g *Game) ToggleDeadStone(p Point) error {
 	if g.Phase != PhaseScoring {
-		return errors.New("solo se pueden marcar piedras en fase de puntuación")
+		return errors.New("dead stones can only be marked during scoring phase")
 	}
 	if g.Board.At(p) == Empty {
-		return errors.New("no hay piedra en ese punto")
+		return errors.New("no stone at that point")
 	}
 	g.BlackAccepted = false
 	g.WhiteAccepted = false
@@ -130,14 +130,14 @@ func (g *Game) ToggleDeadStone(p Point) error {
 	return nil
 }
 
-// AcceptScore registra que el color c acepta la puntuación actual.
-// Cuando ambos aceptan, pone Phase = PhaseEnded.
-// El llamador debe calcular el resultado con scoring.CalculateJapanese
-// y almacenarlo en g.Result si lo necesita.
-// Devuelve true cuando la partida ha terminado.
+// AcceptScore records that color c accepts the current score.
+// When both accept, sets Phase = PhaseEnded.
+// The caller must calculate the result with scoring.CalculateJapanese
+// and store it in g.Result if needed.
+// Returns true when the game has ended.
 func (g *Game) AcceptScore(c Color) (finished bool, err error) {
 	if g.Phase != PhaseScoring {
-		return false, errors.New("no estamos en fase de puntuación")
+		return false, errors.New("not in scoring phase")
 	}
 	if c == Black {
 		g.BlackAccepted = true
@@ -151,10 +151,10 @@ func (g *Game) AcceptScore(c Color) (finished bool, err error) {
 	return false, nil
 }
 
-// RejectScore rechaza la puntuación y vuelve a PhasePlaying.
+// RejectScore rejects the score and returns to PhasePlaying.
 func (g *Game) RejectScore(c Color) error {
 	if g.Phase != PhaseScoring {
-		return errors.New("no estamos en fase de puntuación")
+		return errors.New("not in scoring phase")
 	}
 	g.BlackAccepted = false
 	g.WhiteAccepted = false
@@ -164,7 +164,7 @@ func (g *Game) RejectScore(c Color) error {
 	return nil
 }
 
-// IsOver devuelve true si la partida ha terminado.
+// IsOver returns true if the game has ended.
 func (g *Game) IsOver() bool {
 	return g.Phase == PhaseEnded
 }

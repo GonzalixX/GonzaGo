@@ -87,8 +87,8 @@ func (gb *GameBoard) At(p Point) Color {
 	}
 }
 
-// Prisoners devuelve los prisioneros hechos por cada color.
-// Prisoners(Black) = piezas blancas capturadas por negro.
+// Prisoners returns the number of prisoners taken by each color.
+// Prisoners(Black) = white pieces captured by black.
 func (gb *GameBoard) Prisoners(c Color) int {
 	if c == Black {
 		return gb.prisoners[0]
@@ -96,8 +96,8 @@ func (gb *GameBoard) Prisoners(c Color) int {
 	return gb.prisoners[1]
 }
 
-// ZobristHash calcula el hash Zobrist del estado actual del tablero.
-// Scan completo O(n²) — para 19x19 son solo 361 operaciones.
+// ZobristHash computes the Zobrist hash of the current board state.
+// Full scan O(n²) — for 19x19 that's only 361 operations.
 func (gb *GameBoard) ZobristHash() uint64 {
 	var h uint64
 	for y := 0; y < gb.size; y++ {
@@ -114,7 +114,7 @@ func (gb *GameBoard) ZobristHash() uint64 {
 	return h
 }
 
-// snapshot toma una copia del estado del tablero para poder revertirlo.
+// snapshot takes a copy of the board state so it can be reverted.
 func (gb *GameBoard) snapshot() boardSnapshot {
 	s := make(boardSnapshot, gb.size)
 	for y := range s {
@@ -127,7 +127,7 @@ func (gb *GameBoard) snapshot() boardSnapshot {
 	return s
 }
 
-// restore revierte el tablero al estado guardado en el snapshot.
+// restore reverts the board to the state saved in the snapshot.
 func (gb *GameBoard) restore(s boardSnapshot) {
 	for y := range s {
 		for x := range s[y] {
@@ -139,7 +139,7 @@ func (gb *GameBoard) restore(s boardSnapshot) {
 	}
 }
 
-// countColor cuenta las piezas de un color en el tablero.
+// countColor counts the pieces of a color on the board.
 func (gb *GameBoard) countColor(c Color) int {
 	n := 0
 	for y := 0; y < gb.size; y++ {
@@ -152,29 +152,29 @@ func (gb *GameBoard) countColor(c Color) int {
 	return n
 }
 
-// Errores de legalidad.
+// Legality errors.
 var (
-	ErrOccupied = errors.New("celda ocupada")
-	ErrSuicide  = errors.New("movimiento suicida")
-	ErrKo       = errors.New("violación de Ko")
-	ErrSuperko  = errors.New("violación de Superko (Ko posicional)")
-	ErrNotYourTurn = errors.New("no es tu turno")
+	ErrOccupied = errors.New("cell occupied")
+	ErrSuicide  = errors.New("suicide move")
+	ErrKo       = errors.New("ko violation")
+	ErrSuperko  = errors.New("superko violation (positional ko)")
+	ErrNotYourTurn = errors.New("not your turn")
 )
 
-// PlaceStone coloca una piedra del color c en el punto p.
-// Valida: ocupado, suicidio, Ko simple y Superko.
-// Superko solo se comprueba si checkSuperko == true.
+// PlaceStone places a stone of color c at point p.
+// Validates: occupied, suicide, simple ko and superko.
+// Superko is only checked if checkSuperko == true.
 func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
-	// 1. Verificar que la celda está vacía
+	// 1. Verify that the cell is empty
 	if gb.At(p) != Empty {
 		return ErrOccupied
 	}
 
-	// 2. Snapshot antes del movimiento
+	// 2. Snapshot before the move
 	snap := gb.snapshot()
 	opponentBefore := gb.countColor(c.Opponent())
 
-	// 3. Colocar la piedra (baduk aplica capturas automáticamente)
+	// 3. Place the stone (baduk applies captures automatically)
 	var err error
 	if c == Black {
 		err = gb.b.SetB(p.X, p.Y)
@@ -185,24 +185,24 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 		return err
 	}
 
-	// 4. Detectar suicidio: si la piedra colocada ya no existe = fue eliminada
+	// 4. Detect suicide: if the placed stone no longer exists = was captured
 	if gb.b.Grid[p.Y][p.X].Empty {
 		gb.restore(snap)
 		return ErrSuicide
 	}
 
-	// 5. Calcular hash del nuevo estado
+	// 5. Calculate hash of the new state
 	newHash := gb.ZobristHash()
 
-	// 6. Ko simple: ¿el nuevo estado es igual al anterior al último movimiento?
-	// history[len-1] es el estado actual (antes de este movimiento).
-	// Comparamos con history[len-2] que es el estado justo antes del movimiento anterior.
+	// 6. Simple ko: is the new state equal to the state before the last move?
+	// history[len-1] is the current state (before this move).
+	// We compare with history[len-2] which is the state just before the previous move.
 	if len(gb.history) >= 2 && newHash == gb.history[len(gb.history)-2] {
 		gb.restore(snap)
 		return ErrKo
 	}
 
-	// 7. Superko: ¿el nuevo estado ya apareció antes en la historia?
+	// 7. Superko: did the new state appear before in history?
 	if checkSuperko {
 		for _, h := range gb.history {
 			if newHash == h {
@@ -212,7 +212,7 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 		}
 	}
 
-	// 8. Movimiento legal: actualizar prisioneros e historial
+	// 8. Legal move: update prisoners and history
 	opponentAfter := gb.countColor(c.Opponent())
 	captured := opponentBefore - opponentAfter
 	if c == Black {
@@ -225,7 +225,7 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 	return nil
 }
 
-// PrettyString delega a baduk para la visualización en terminal.
+// PrettyString delegates to baduk for terminal visualization.
 func (gb *GameBoard) PrettyString() string {
 	return gb.b.PrettyString()
 }
