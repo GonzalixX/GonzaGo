@@ -2,12 +2,14 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 	"github.com/gonzabobillo/gonzago/internal/p2p"
@@ -20,8 +22,8 @@ import (
 type GameScreen struct {
 	app          *App
 	game         *gamestate.Game
-	myColor      gamestate.Color // Empty = local two-player
-	peer         *p2p.Peer       // nil = local
+	myColor      gamestate.Color   // Empty = local two-player
+	peer         *p2p.Peer         // nil = local
 	sig          *signaling.Client
 	myID         string
 	myName       string
@@ -34,11 +36,11 @@ type GameScreen struct {
 	// Board
 	board *BoardWidget
 
-	// Floating player HUDs
+	// Floating player HUDs — stone color shown as small colored rect
 	opponentPillBg   *canvas.Rectangle
 	myPillBg         *canvas.Rectangle
-	opponentStoneLbl *widget.Label
-	myStoneLbl       *widget.Label
+	opponentStoneRect *canvas.Rectangle // mini stone indicator (no Unicode)
+	myStoneRect       *canvas.Rectangle
 	opponentNameLbl  *widget.Label
 	myNameLbl        *widget.Label
 	opponentCapLbl   *widget.Label
@@ -46,14 +48,15 @@ type GameScreen struct {
 	opponentKomiLbl  *widget.Label
 	myKomiLbl        *widget.Label
 
-	// Action buttons
+	// Action buttons (pure ASCII — WASM font doesn't support checkmarks/crosses)
 	passBtn   *widget.Button
 	resignBtn *widget.Button
 	acceptBtn *widget.Button
 	rejectBtn *widget.Button
 
-	// Score card overlay
-	scoreCardCont  *fyne.Container
+	// Score display
+	scoreLine      *widget.Label   // "B: 13.0   W: 6.5" in the bottom bar
+	scoreCardCont  *fyne.Container // centered overlay on board
 	scoreBlackLbl  *widget.Label
 	scoreWhiteLbl  *widget.Label
 	scoreWinnerLbl *widget.Label
@@ -91,9 +94,18 @@ func (gs *GameScreen) buildWidgets() {
 	}
 	gs.board.OnTap = gs.handleBoardTap
 
-	// Player HUD labels (stone symbols are set dynamically in refreshUI)
-	gs.opponentStoneLbl = widget.NewLabel("○")
-	gs.myStoneLbl = widget.NewLabel("●")
+	// Stone indicators: small colored circles rendered as canvas rectangles with corner radius.
+	// This avoids Unicode ●/○ which the WASM default font does not include.
+	gs.opponentStoneRect = canvas.NewRectangle(colBlackStone)
+	gs.opponentStoneRect.CornerRadius = 9
+	gs.opponentStoneRect.StrokeWidth = 1
+	gs.opponentStoneRect.StrokeColor = color.RGBA{180, 160, 200, 120}
+
+	gs.myStoneRect = canvas.NewRectangle(colWhiteStone)
+	gs.myStoneRect.CornerRadius = 9
+	gs.myStoneRect.StrokeWidth = 1
+	gs.myStoneRect.StrokeColor = color.RGBA{180, 160, 200, 120}
+
 	gs.opponentNameLbl = widget.NewLabel("")
 	gs.myNameLbl = widget.NewLabel("")
 	gs.opponentCapLbl = widget.NewLabel("")
@@ -101,7 +113,7 @@ func (gs *GameScreen) buildWidgets() {
 	gs.opponentKomiLbl = widget.NewLabel("")
 	gs.myKomiLbl = widget.NewLabel("")
 
-	// Pill backgrounds (canvas.Rectangle with CornerRadius for pill shape)
+	// Pill backgrounds
 	gs.opponentPillBg = canvas.NewRectangle(colPillInactive)
 	gs.opponentPillBg.CornerRadius = 20
 	gs.opponentPillBg.StrokeWidth = 1
@@ -112,79 +124,95 @@ func (gs *GameScreen) buildWidgets() {
 	gs.myPillBg.StrokeWidth = 1
 	gs.myPillBg.StrokeColor = colNeonDim
 
-	// Action buttons
+	// Action buttons — ASCII only, no checkmarks/crosses
 	gs.passBtn = widget.NewButton("PASS", gs.doPass)
 	gs.passBtn.Importance = widget.HighImportance
 	gs.resignBtn = widget.NewButton("RESIGN", gs.doResign)
 	gs.resignBtn.Importance = widget.DangerImportance
-	gs.acceptBtn = widget.NewButton("✓ ACCEPT", gs.doAcceptScore)
+	gs.acceptBtn = widget.NewButton("ACCEPT", gs.doAcceptScore)
 	gs.acceptBtn.Importance = widget.HighImportance
-	gs.rejectBtn = widget.NewButton("✗ REJECT", gs.doRejectScore)
+	gs.rejectBtn = widget.NewButton("REJECT", gs.doRejectScore)
 
-	// Score card labels and container
-	gs.scoreBlackLbl = widget.NewLabel("")
-	gs.scoreWhiteLbl = widget.NewLabel("")
+	// Score summary line shown in bottom bar during scoring/ended
+	gs.scoreLine = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+
+	// Score card labels
+	gs.scoreBlackLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{})
+	gs.scoreWhiteLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{})
 	gs.scoreWinnerLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	gs.phaseLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{})
 	gs.scoreCardCont = gs.buildScoreCard()
 	gs.scoreCardCont.Hide()
 }
 
-// buildScoreCard assembles the floating score overlay container.
+// buildScoreCard builds a floating info panel shown during scoring/ended.
+// ACCEPT/REJECT buttons are in the bottom bar, not here.
 func (gs *GameScreen) buildScoreCard() *fyne.Container {
-	blackRow := container.NewHBox(widget.NewLabel("●"), gs.scoreBlackLbl)
-	whiteRow := container.NewHBox(widget.NewLabel("○"), gs.scoreWhiteLbl)
+	bg := canvas.NewRectangle(color.RGBA{18, 11, 26, 235})
+	bg.CornerRadius = 14
+	bg.StrokeWidth = 1
+	bg.StrokeColor = colNeonBright
 
 	content := container.NewVBox(
-		widget.NewLabelWithStyle("RESULTADO FINAL", fyne.TextAlignCenter, fyne.TextStyle{Bold: true}),
+		widget.NewLabelWithStyle("RESULT", fyne.TextAlignCenter, fyne.TextStyle{Bold: true}),
 		widget.NewSeparator(),
-		blackRow,
-		whiteRow,
+		gs.scoreBlackLbl,
+		gs.scoreWhiteLbl,
+		widget.NewSeparator(),
 		gs.scoreWinnerLbl,
-		widget.NewSeparator(),
 		gs.phaseLbl,
-		container.NewCenter(container.NewHBox(gs.acceptBtn, gs.rejectBtn)),
 	)
-	return container.NewCenter(widget.NewCard("", "", content))
+
+	return container.NewCenter(
+		container.NewStack(bg, container.NewPadded(container.NewPadded(content))),
+	)
+}
+
+// stoneBox wraps a stone rect in a fixed-size container so HBox sizes it correctly.
+func stoneBox(rect *canvas.Rectangle) fyne.CanvasObject {
+	return container.New(layout.NewGridWrapLayout(fyne.NewSize(18, 18)), rect)
 }
 
 // canvas builds and returns the complete fyne layout for this screen.
 func (gs *GameScreen) canvas() fyne.CanvasObject {
 	// Opponent pill — top-left
-	opponentContent := container.NewHBox(
-		gs.opponentStoneLbl,
-		gs.opponentNameLbl,
-		widget.NewSeparator(),
-		gs.opponentCapLbl,
-		gs.opponentKomiLbl,
-	)
 	opponentPill := container.NewStack(
 		gs.opponentPillBg,
-		container.NewPadded(opponentContent),
+		container.NewPadded(container.NewHBox(
+			stoneBox(gs.opponentStoneRect),
+			gs.opponentNameLbl,
+			widget.NewSeparator(),
+			gs.opponentCapLbl,
+			gs.opponentKomiLbl,
+		)),
 	)
 
 	// My pill — top-right
-	myContent := container.NewHBox(
-		gs.myStoneLbl,
-		gs.myNameLbl,
-		widget.NewSeparator(),
-		gs.myCapLbl,
-		gs.myKomiLbl,
-	)
 	myPill := container.NewStack(
 		gs.myPillBg,
-		container.NewPadded(myContent),
+		container.NewPadded(container.NewHBox(
+			stoneBox(gs.myStoneRect),
+			gs.myNameLbl,
+			widget.NewSeparator(),
+			gs.myCapLbl,
+			gs.myKomiLbl,
+		)),
 	)
 
-	// Top bar: opponent left, me right
 	topBar := container.NewBorder(nil, nil, opponentPill, myPill)
 
-	// Bottom bar: action buttons centered
-	bottomBar := container.NewCenter(
-		container.NewHBox(gs.passBtn, gs.resignBtn),
+	// Bottom bar: score summary line + all action buttons (shown/hidden in refreshUI)
+	bottomBar := container.NewBorder(
+		nil, nil, nil, nil,
+		container.NewCenter(container.NewHBox(
+			gs.scoreLine,
+			gs.passBtn,
+			gs.resignBtn,
+			gs.acceptBtn,
+			gs.rejectBtn,
+		)),
 	)
 
-	// Board area: board fills space, score card overlaid on top
 	boardArea := container.NewStack(gs.board, gs.scoreCardCont)
 
 	gs.refreshUI()
@@ -209,7 +237,6 @@ func (gs *GameScreen) p2pLoop() {
 	}
 }
 
-// handleNetMsg applies a message received from the remote peer.
 func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
 	opponent := gamestate.White
 	if gs.myColor == gamestate.White {
@@ -243,7 +270,6 @@ func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
 	fyne.Do(gs.refreshUI)
 }
 
-// handleBoardTap is called on the main goroutine via fyne's tap dispatch.
 func (gs *GameScreen) handleBoardTap(x, y int) {
 	p := gamestate.Point{X: x, Y: y}
 
@@ -267,7 +293,7 @@ func (gs *GameScreen) handleBoardTap(x, y int) {
 		playColor := toMove
 		if gs.peer != nil && gs.myColor != toMove {
 			gs.mu.Unlock()
-			return // not my turn in online game
+			return
 		}
 		if gs.peer != nil {
 			playColor = gs.myColor
@@ -382,7 +408,7 @@ func (gs *GameScreen) refreshUI() {
 	boardSize := g.Config.BoardSize
 	gs.mu.RUnlock()
 
-	// Determine which pill is "left" (opponent) and "right" (me).
+	// Determine pill sides: left = opponent (or Black in local), right = me (or White).
 	var leftName, rightName string
 	var leftIsBlack bool
 	var leftTurn bool
@@ -397,14 +423,28 @@ func (gs *GameScreen) refreshUI() {
 		leftIsBlack = (opponentColor == gamestate.Black)
 		leftTurn = (toMove == opponentColor)
 	} else {
-		// Local game: Black on left, White on right
 		leftName = "Black"
 		rightName = "White"
 		leftIsBlack = true
 		leftTurn = (toMove == gamestate.Black)
 	}
 
-	// Captures
+	// Stone rect colors
+	if leftIsBlack {
+		gs.opponentStoneRect.FillColor = colBlackStone
+		gs.myStoneRect.FillColor = colWhiteStone
+		gs.myStoneRect.StrokeColor = color.RGBA{160, 140, 190, 180}
+		gs.opponentStoneRect.StrokeColor = color.RGBA{80, 60, 110, 100}
+	} else {
+		gs.opponentStoneRect.FillColor = colWhiteStone
+		gs.myStoneRect.FillColor = colBlackStone
+		gs.opponentStoneRect.StrokeColor = color.RGBA{160, 140, 190, 180}
+		gs.myStoneRect.StrokeColor = color.RGBA{80, 60, 110, 100}
+	}
+	gs.opponentStoneRect.Refresh()
+	gs.myStoneRect.Refresh()
+
+	// Captures and komi assignment
 	var leftCap, rightCap int
 	if leftIsBlack {
 		leftCap = blackCap
@@ -414,7 +454,6 @@ func (gs *GameScreen) refreshUI() {
 		rightCap = blackCap
 	}
 
-	// Komi only for White player
 	leftKomi, rightKomi := "", ""
 	if leftIsBlack {
 		rightKomi = fmt.Sprintf("komi %.1f", komi)
@@ -422,14 +461,6 @@ func (gs *GameScreen) refreshUI() {
 		leftKomi = fmt.Sprintf("komi %.1f", komi)
 	}
 
-	// Stone symbols
-	if leftIsBlack {
-		gs.opponentStoneLbl.SetText("●")
-		gs.myStoneLbl.SetText("○")
-	} else {
-		gs.opponentStoneLbl.SetText("○")
-		gs.myStoneLbl.SetText("●")
-	}
 	gs.opponentNameLbl.SetText(leftName)
 	gs.myNameLbl.SetText(rightName)
 	gs.opponentCapLbl.SetText(fmt.Sprintf("cap %d", leftCap))
@@ -437,7 +468,7 @@ func (gs *GameScreen) refreshUI() {
 	gs.opponentKomiLbl.SetText(leftKomi)
 	gs.myKomiLbl.SetText(rightKomi)
 
-	// Pill active state — only during PhasePlaying
+	// Pill glow: active player glows during PhasePlaying
 	if phase == gamestate.PhasePlaying {
 		setPillActive(gs.opponentPillBg, leftTurn)
 		setPillActive(gs.myPillBg, !leftTurn)
@@ -448,9 +479,10 @@ func (gs *GameScreen) refreshUI() {
 	gs.opponentPillBg.Refresh()
 	gs.myPillBg.Refresh()
 
-	// Phase-specific UI
+	// Phase-specific visibility
 	switch phase {
 	case gamestate.PhasePlaying:
+		gs.scoreLine.Hide()
 		gs.passBtn.Show()
 		gs.resignBtn.Show()
 		gs.acceptBtn.Hide()
@@ -464,13 +496,15 @@ func (gs *GameScreen) refreshUI() {
 		gs.acceptBtn.Show()
 		gs.rejectBtn.Show()
 		gs.scoreCardCont.Show()
+		gs.scoreLine.Show()
 
+		// Accepted status — plain ASCII, no checkmarks
 		accepted := ""
 		if blackAccepted {
-			accepted += "Black ✓  "
+			accepted += "Black: ready   "
 		}
 		if whiteAccepted {
-			accepted += "White ✓"
+			accepted += "White: ready"
 		}
 		gs.phaseLbl.SetText(accepted)
 		gs.updateScoreCard(komi, resigned, false)
@@ -481,10 +515,11 @@ func (gs *GameScreen) refreshUI() {
 		gs.acceptBtn.Hide()
 		gs.rejectBtn.Hide()
 		gs.scoreCardCont.Show()
+		gs.scoreLine.Hide()
 		gs.phaseLbl.SetText("")
 		gs.updateScoreCard(komi, resigned, true)
 
-		// Online: send game_over once and return to lobby after 4s.
+		// Online: send game_over once, return to lobby after 4s.
 		if gs.peer != nil && gs.sig != nil {
 			gs.gameOverOnce.Do(func() {
 				gs.mu.RLock()
@@ -527,7 +562,6 @@ func (gs *GameScreen) refreshUI() {
 	gs.board.Refresh()
 }
 
-// setPillActive updates a pill background rectangle for active/inactive state.
 func setPillActive(bg *canvas.Rectangle, active bool) {
 	if active {
 		bg.FillColor = colPillActive
@@ -538,7 +572,6 @@ func setPillActive(bg *canvas.Rectangle, active bool) {
 	}
 }
 
-// updateScoreCard refreshes the score card with current territory + captures.
 func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, ended bool) {
 	gs.mu.RLock()
 	result := scoring.CalculateJapanese(gs.game.Board, gs.game.DeadStones, komi)
@@ -561,12 +594,9 @@ func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, en
 		return int(tmap[gamestate.Point{X: x, Y: y}])
 	}
 
-	gs.scoreBlackLbl.SetText(
-		fmt.Sprintf("terr %d + cap %d = %.1f", blackTerr, blackPrisoners, result.BlackScore),
-	)
-	gs.scoreWhiteLbl.SetText(
-		fmt.Sprintf("terr %d + cap %d + komi %.1f = %.1f", whiteTerr, whitePrisoners, komi, result.WhiteScore),
-	)
+	gs.scoreBlackLbl.SetText(fmt.Sprintf("Black: %.1f  (terr %d, cap %d)", result.BlackScore, blackTerr, blackPrisoners))
+	gs.scoreWhiteLbl.SetText(fmt.Sprintf("White: %.1f  (terr %d, cap %d, komi %.1f)", result.WhiteScore, whiteTerr, whitePrisoners, komi))
+	gs.scoreLine.SetText(fmt.Sprintf("B %.1f   W %.1f", result.BlackScore, result.WhiteScore))
 
 	if ended {
 		if resigned != gamestate.Empty {
