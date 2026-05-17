@@ -19,14 +19,22 @@ func (a *App) ShowLogin() {
 	errorLbl := widget.NewLabel("")
 	errorLbl.Hide()
 
-	loginBtn := widget.NewButton("Login", func() {
+	spinner := widget.NewProgressBarInfinite()
+	spinner.Hide()
+
+	var loginBtn *widget.Button
+	loginBtn = widget.NewButton("Login", func() {
 		email := emailEntry.Text
 		password := passwordEntry.Text
 		errorLbl.Hide()
+		loginBtn.Disable()
+		spinner.Show()
 		go func() {
 			base := apiBaseURL(a.ServerURL)
 			userID, name, token, err := apiLogin(base, email, password)
 			fyne.Do(func() {
+				spinner.Hide()
+				loginBtn.Enable()
 				if err != nil {
 					errorLbl.SetText(err.Error())
 					errorLbl.Show()
@@ -41,6 +49,10 @@ func (a *App) ShowLogin() {
 	})
 	loginBtn.Importance = widget.HighImportance
 
+	forgotBtn := widget.NewButton("Forgot password?", func() {
+		a.ShowForgotPassword()
+	})
+
 	registerBtn := widget.NewButton("Create account", func() {
 		a.ShowRegister()
 	})
@@ -51,7 +63,9 @@ func (a *App) ShowLogin() {
 		emailEntry,
 		passwordEntry,
 		errorLbl,
+		spinner,
 		loginBtn,
+		forgotBtn,
 		widget.NewSeparator(),
 		registerBtn,
 	))
