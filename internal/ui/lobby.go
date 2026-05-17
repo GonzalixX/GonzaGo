@@ -26,7 +26,7 @@ func parseKomi(s string) float64 {
 // ShowMenu renders the main menu screen.
 func (a *App) ShowMenu() {
 	title := widget.NewLabelWithStyle("GonzaGo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	subtitle := widget.NewLabelWithStyle("Go game for two players", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
+	subtitle := widget.NewLabelWithStyle("Go game", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
 	sizeSelect := widget.NewSelect([]string{"9×9", "13×13", "19×19"}, nil)
 	sizeSelect.SetSelected("9×9")
