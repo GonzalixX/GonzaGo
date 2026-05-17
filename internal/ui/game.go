@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -160,6 +161,10 @@ func (gs *GameScreen) sendMsg(m p2p.GameMessage) bool {
 
 // handleNetMsg applies a message received from the remote peer.
 func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
+	if !msg.Valid() {
+		log.Printf("p2p: dropping invalid message type=%q", msg.Type)
+		return
+	}
 	opponent := gamestate.White
 	if gs.myColor == gamestate.White {
 		opponent = gamestate.Black

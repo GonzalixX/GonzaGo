@@ -49,3 +49,21 @@ func Decode(data []byte) (GameMessage, error) {
 	err := json.Unmarshal(data, &m)
 	return m, err
 }
+
+// Valid reports whether the message has the required fields for its type.
+func (m GameMessage) Valid() bool {
+	switch m.Type {
+	case MsgMove, MsgDeadMark:
+		return m.X >= 0 && m.Y >= 0
+	case MsgGameConfig:
+		return m.BoardSize == 9 || m.BoardSize == 13 || m.BoardSize == 19
+	case MsgPass, MsgResign, MsgScoreAccept, MsgScoreReject:
+		return true
+	case MsgStateHash:
+		return m.Hash != 0
+	case MsgChat:
+		return len(m.Text) > 0 && len(m.Text) <= 1000
+	default:
+		return false
+	}
+}
