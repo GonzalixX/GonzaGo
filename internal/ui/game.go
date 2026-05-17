@@ -149,7 +149,6 @@ func (gs *GameScreen) buildWidgets() {
 }
 
 // buildScoreCard builds the floating info overlay.
-// ACCEPT/REJECT are in the bottom bar, not here.
 func (gs *GameScreen) buildScoreCard() *fyne.Container {
 	bg := canvas.NewRectangle(color.RGBA{18, 11, 26, 240})
 	bg.CornerRadius = 14
@@ -267,10 +266,11 @@ func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
 	case p2p.MsgPass:
 		gs.game.Pass(opponent)
 		gs.lastMove = nil
+		if gs.game.Phase == gamestate.PhaseScoring {
+			gs.autoFinalize()
+		}
 	case p2p.MsgResign:
 		gs.game.Resign(opponent)
-	case p2p.MsgDeadMark:
-		gs.game.ToggleDeadStone(gamestate.Point{X: msg.X, Y: msg.Y})
 	}
 	lm := gs.lastMove
 	gs.mu.Unlock()
@@ -286,17 +286,6 @@ func (gs *GameScreen) handleBoardTap(x, y int) {
 	toMove := gs.game.ToMove
 
 	switch phase {
-	case gamestate.PhaseScoring:
-		if gs.game.ToggleDeadStone(p) == nil {
-			gs.mu.Unlock()
-			if gs.peer != nil {
-				gs.peer.Send(p2p.GameMessage{Type: p2p.MsgDeadMark, X: x, Y: y})
-			}
-			gs.refreshUI()
-			return
-		}
-		gs.mu.Unlock()
-
 	case gamestate.PhasePlaying:
 		playColor := toMove
 		if gs.peer != nil && gs.myColor != toMove {
@@ -339,6 +328,9 @@ func (gs *GameScreen) doPass() {
 		gs.mu.Unlock()
 		return
 	}
+	if gs.game.Phase == gamestate.PhaseScoring {
+		gs.autoFinalize()
+	}
 	gs.lastMove = nil
 	gs.mu.Unlock()
 	gs.board.LastMove = nil
@@ -346,6 +338,14 @@ func (gs *GameScreen) doPass() {
 		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgPass})
 	}
 	gs.refreshUI()
+}
+
+// autoFinalize runs Benson, populates DeadStones, and immediately ends the game.
+// Must be called with gs.mu held (write lock).
+func (gs *GameScreen) autoFinalize() {
+	gs.game.DeadStones = scoring.BensonDeadStones(gs.game.Board)
+	gs.game.AcceptScore(gamestate.Black)  //nolint:errcheck
+	gs.game.AcceptScore(gamestate.White)  //nolint:errcheck
 }
 
 func (gs *GameScreen) doResign() {
@@ -376,9 +376,9 @@ func (gs *GameScreen) refreshUI() {
 	boardSize := g.Config.BoardSize
 	gs.mu.RUnlock()
 
-	// Auto-show score card on phase transition into scoring/ended
+	// Auto-show score card when game ends.
 	if phase != gs.lastPhase {
-		if phase == gamestate.PhaseScoring || phase == gamestate.PhaseEnded {
+		if phase == gamestate.PhaseEnded {
 			gs.scoreVisible = true
 			gs.scoreCardCont.Show()
 			gs.toggleScoreBtn.SetText("Hide Score")
@@ -467,15 +467,6 @@ func (gs *GameScreen) refreshUI() {
 		gs.resignBtn.Show()
 		gs.menuBtn.Hide()
 		gs.board.TerritoryMap = nil
-
-	case gamestate.PhaseScoring:
-		gs.passBtn.Hide()
-		gs.resignBtn.Hide()
-		gs.menuBtn.Hide()
-		gs.toggleScoreBtn.Show()
-		gs.scoreLine.Show()
-		gs.phaseLbl.SetText("")
-		gs.updateScoreCard(komi, resigned, false, leftName, rightName, leftIsBlack)
 
 	case gamestate.PhaseEnded:
 		gs.passBtn.Hide()

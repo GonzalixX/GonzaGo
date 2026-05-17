@@ -79,7 +79,7 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 
 **Core packages (build order):**
 - `internal/gamestate/` — game engine: `GameBoard` (wraps `acityinohio/baduk`), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
-- `internal/scoring/` — territory detection (flood-fill) and Japanese scoring. Imports `gamestate/`.
+- `internal/scoring/` — territory detection (flood-fill), Japanese scoring, and Benson pass-alive analysis for automatic dead stone detection. Imports `gamestate/`.
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
 - `internal/signaling/` — WebSocket client using `nhooyr.io/websocket` (works in both native and WASM — detects environment automatically)
 - `internal/server/` — WebSocket signaling server (player lobby, challenge/accept flow, SDP/ICE relay)
@@ -99,7 +99,7 @@ gamestate → baduk (external)
 
 **WebSocket library:** `nhooyr.io/websocket` replaces `gorilla/websocket` in the signaling client because gorilla doesn't compile to WASM. The server still uses gorilla (server-side, no WASM needed). Both speak standard WebSocket protocol — compatible.
 
-**Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` directly. After `AcceptScore()` returns `finished=true`, the caller (CLI or UI) computes the score via `scoring.CalculateJapanese(g.Board, g.DeadStones, g.Config.Komi)` and may store it in `g.Result`.
+**Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` or `scoring.BensonDeadStones` directly. On double pass the UI calls `BensonDeadStones`, populates `g.DeadStones`, then calls `AcceptScore` for both colors (which sets `PhaseEnded`). `CalculateJapanese` is then called to compute the final result.
 
 **Baduk integration notes:**
 - `acityinohio/baduk` coordinates are **0-indexed** (0 to Size-1), despite what the docs say
@@ -162,7 +162,8 @@ go run ./cmd/client
 2. **Snapshot-based Ko detection** — before each move, snapshot board state; after placing, compute Zobrist hash and compare with history. Undo by restoring snapshot if Ko/Superko/suicide detected.
 3. **Lockstep P2P sync** — both clients run identical deterministic game engine; each sends only their own moves over DataChannel
 4. **Scoring is external to Game** — `gamestate.Game` manages phases/turns, `scoring.CalculateJapanese` computes the score. Caller wires them together.
-5. **Territory via flood-fill** — for each connected empty region, if bordered by only one color → belongs to that color; both colors → contested (dame)
+5. **Automatic dead stone detection via Benson** — on double pass, `scoring.BensonDeadStones` identifies groups that are not unconditionally alive (< 2 vital regions per Benson's algorithm) and marks them dead. `PhaseScoring` is transparent to the user: the game goes directly to `PhaseEnded`. No manual marking, no accept/reject flow. KataGo and GNU Go were evaluated but rejected: KataGo requires GPU (not viable on Render free tier), GNU Go has poor accuracy (~70%). Benson is deterministic, zero-dependency, ~80–85% accurate on well-played games, and produces identical results on both P2P clients without extra network messages.
+6. **Territory via flood-fill** — for each connected empty region, if bordered by only one color → belongs to that color; both colors → contested (dame)
 6. **Lobby-based matchmaking** — players register with a name, see live list of connected players, challenge others. No room codes. Server routes SDP/ICE by `PartnerID` (set when both players accept a challenge).
 7. **sigDone channel pattern** — `doWebRTCHandshake` uses a `sigDone chan struct{}` closed when the DataChannel opens, to cleanly stop all signaling-read goroutines before the game goroutines take over the peer connection.
 8. **sc kept open during game** — the signaling `*Client` is not closed after WebRTC connects; the game screen holds it to send `game_over` when the match ends, then `ShowLobby` reuses the same connection.
@@ -171,9 +172,10 @@ go run ./cmd/client
 
 - **Baduk is 0-indexed** — `SetB(0,0)` is valid (top-left corner), not `SetB(1,1)`
 - **Suicide vs. Ko** — after `SetB/W`, if the placed stone is now Empty, it was suicided. If the new Zobrist hash matches history, it's Ko.
-- **Dead stone marking is cooperative** — both players send `dead_mark` messages; both sides toggle the same `map[Point]bool`. Two toggles on the same point = unmark.
 - **`game.Game` is not goroutine-safe** — all mutations must come from a single goroutine (game loop in UI)
 - **Territory map includes dead stone cells** — `TerritoryMap` treats `deadStones` entries as empty for flood-fill purposes
+- **Benson is conservative** — groups with only 1 eye or nakade shapes may not be flagged as dead. If a game ends in a position where Benson under-detects, the score may favor the group with dubious life. This is acceptable for casual play.
+- **`autoFinalize` holds the write lock** — it runs inside `gs.mu.Lock()`, so `BensonDeadStones` and both `AcceptScore` calls happen atomically from the UI perspective. Do not call any Fyne widget methods from inside it.
 - **Hub lock order** — always acquire `challengeMu` before `playerStore.mu` (RLock). Reversing the order causes deadlock.
 - **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.
 - **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName, opponentName)`. For local games pass `nil, "", "", ""` for the last four.

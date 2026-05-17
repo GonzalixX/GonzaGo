@@ -69,6 +69,7 @@ Go WASM is not a mainstream choice for web apps — for typical SaaS or web prod
 - **[acityinohio/baduk](https://github.com/acityinohio/baduk)** — board state and capture logic
 - **Ko / Superko detection** via Zobrist hashing (snapshot before/after each move)
 - **Japanese scoring** with territory flood-fill
+- **Automatic dead stone detection** via Benson's pass-alive algorithm — on double pass the engine identifies unconditionally dead groups and goes straight to the final result, no manual marking required
 - **Lockstep P2P sync** — both clients run the same deterministic game engine; each only sends their own moves
 
 ---
@@ -187,7 +188,7 @@ GonzaGo/
 │   └── game-cli/        # CLI game for engine testing
 ├── internal/
 │   ├── gamestate/       # Core game engine (board, Ko detection, game state machine)
-│   ├── scoring/         # Territory flood-fill and Japanese scoring
+│   ├── scoring/         # Territory flood-fill, Japanese scoring, Benson dead stone detection
 │   ├── p2p/             # WebRTC DataChannel protocol
 │   ├── signaling/       # WebSocket client (nhooyr.io/websocket — works in WASM)
 │   ├── server/          # Signaling server logic (lobby, challenge/accept, SDP relay)
