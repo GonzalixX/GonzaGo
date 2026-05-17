@@ -3,7 +3,10 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -23,37 +26,43 @@ func parseKomi(s string) float64 {
 	return v
 }
 
+func showGameConfigDialog(win fyne.Window, onConfirm func(boardSize int, komi float64)) {
+	sizeSelect := widget.NewSelect([]string{"9×9", "13×13", "19×19"}, nil)
+	sizeSelect.SetSelected("19×19")
+	komiEntry := widget.NewEntry()
+	komiEntry.SetText("6.5")
+	items := []*widget.FormItem{
+		widget.NewFormItem("Board size", sizeSelect),
+		widget.NewFormItem("Komi", komiEntry),
+	}
+	dialog.ShowForm("Game settings", "Start", "Cancel", items, func(ok bool) {
+		if !ok {
+			return
+		}
+		size := 19
+		switch sizeSelect.Selected {
+		case "9×9":
+			size = 9
+		case "13×13":
+			size = 13
+		}
+		onConfirm(size, parseKomi(komiEntry.Text))
+	}, win)
+}
+
 // ShowMenu renders the main menu screen.
 func (a *App) ShowMenu() {
 	title := widget.NewLabelWithStyle("GonzaGo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	subtitle := widget.NewLabelWithStyle("Go game", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
-	sizeSelect := widget.NewSelect([]string{"9×9", "13×13", "19×19"}, nil)
-	sizeSelect.SetSelected("9×9")
-
-	komiEntry := widget.NewEntry()
-	komiEntry.SetText("6.5")
-	komiEntry.SetPlaceHolder("komi (e.g. 6.5)")
-
-	boardSize := func() int {
-		switch sizeSelect.Selected {
-		case "13×13":
-			return 13
-		case "19×19":
-			return 19
-		default:
-			return 9
-		}
-	}
-
 	localBtn := widget.NewButton("Play Local (2 players, same device)", func() {
-		a.startLocalGame(boardSize(), parseKomi(komiEntry.Text))
+		showGameConfigDialog(a.win, func(boardSize int, komi float64) {
+			a.startLocalGame(boardSize, komi)
+		})
 	})
 	localBtn.Importance = widget.HighImportance
 
 	onlineBtn := widget.NewButton("Play Online", func() {
-		size := boardSize()
-		komi := parseKomi(komiEntry.Text)
 		name := a.UserName
 		go func() {
 			wsURL := a.ServerURL
@@ -68,12 +77,11 @@ func (a *App) ShowMenu() {
 				return
 			}
 			sc.Send(wire.Message{Type: "register", Name: name})
-			// Wait for welcome
 			for msg := range sc.Recv() {
 				if msg.Type == "welcome" {
 					myID := msg.PlayerID
 					fyne.Do(func() {
-						a.ShowLobby(sc, myID, name, size, komi, msg.Players)
+						a.ShowLobby(sc, myID, name, msg.Players)
 					})
 					return
 				}
@@ -98,16 +106,10 @@ func (a *App) ShowMenu() {
 	userLbl := widget.NewLabelWithStyle(fmt.Sprintf("Logged in as: %s", a.UserName), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Server: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
-	configRow := container.NewHBox(
-		widget.NewLabel("Board:"), sizeSelect,
-		widget.NewLabel("Komi:"), komiEntry,
-	)
-
 	content := container.NewCenter(container.NewVBox(
 		title,
 		subtitle,
 		widget.NewSeparator(),
-		configRow,
 		localBtn,
 		onlineBtn,
 		widget.NewSeparator(),
@@ -131,7 +133,7 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 }
 
 // ShowLobby displays the player lobby and handles challenge/accept flow.
-func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int, komi float64, initialPlayers []wire.PlayerInfo) {
+func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayers []wire.PlayerInfo) {
 	titleLbl := widget.NewLabelWithStyle("GonzaGo — Lobby", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	myLbl := widget.NewLabel(fmt.Sprintf("You: %s [waiting]", myName))
 
@@ -142,20 +144,31 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 		a.ShowMenu()
 	})
 
+	// Pending game config set by the challenge modal, read on game_start.
+	var cfgMu sync.Mutex
+	pendingSize := 19
+	pendingKomi := 6.5
+
 	renderPlayers := func(players []wire.PlayerInfo) {
 		items := []fyne.CanvasObject{}
 		for _, p := range players {
 			if p.ID == myID {
-				continue // don't show yourself
+				continue
 			}
-			p := p // capture
+			p := p
 			row := container.NewHBox(
 				widget.NewLabel(p.Name),
 				widget.NewLabel("["+p.Status+"]"),
 			)
 			if p.Status == "waiting" {
 				btn := widget.NewButton("Challenge", func() {
-					sc.Send(wire.Message{Type: "challenge", TargetID: p.ID})
+					showGameConfigDialog(a.win, func(size int, komi float64) {
+						cfgMu.Lock()
+						pendingSize = size
+						pendingKomi = komi
+						cfgMu.Unlock()
+						sc.Send(wire.Message{Type: "challenge", TargetID: p.ID})
+					})
 				})
 				row.Add(btn)
 			}
@@ -167,6 +180,14 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 
 	renderPlayers(initialPlayers)
 
+	// Rankings section — two columns, loaded once asynchronously.
+	rankingsLeft := widget.NewLabel("Loading rankings…")
+	rankingsRight := widget.NewLabel("")
+	rankingsRow := container.NewGridWithColumns(2,
+		container.NewVBox(rankingsLeft),
+		container.NewVBox(rankingsRight),
+	)
+
 	content := container.NewBorder(
 		container.NewVBox(
 			container.NewHBox(backBtn),
@@ -175,10 +196,30 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 			widget.NewSeparator(),
 		),
 		nil, nil, nil,
-		container.NewVScroll(playerList),
+		container.NewVBox(
+			container.NewVScroll(playerList),
+			widget.NewSeparator(),
+			rankingsRow,
+		),
 	)
 
 	a.setContent(content)
+
+	go func() {
+		r, err := fetchRankings(a.ServerURL, a.UserID)
+		fyne.Do(func() {
+			if err != nil {
+				rankingsLeft.SetText("Rankings unavailable")
+				return
+			}
+			rankingsLeft.SetText(renderTopWinners(r.TopWinners))
+			if a.UserID == "" {
+				rankingsRight.SetText("Log in to see your history")
+			} else {
+				rankingsRight.SetText(renderMyOpponents(r.MyOpponents))
+			}
+		})
+	}()
 
 	go func() {
 		for msg := range sc.Recv() {
@@ -208,17 +249,21 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 				// handled via game_start
 
 			case "game_start":
-				role := msg.Role // "black" or "white"
+				role := msg.Role
 				myColor := gamestate.Black
 				if role == "white" {
 					myColor = gamestate.White
 				}
+				cfgMu.Lock()
+				size := pendingSize
+				komi := pendingKomi
+				cfgMu.Unlock()
 				opponentName := msg.Name
-				go a.doWebRTCHandshake(sc, myColor, myID, myName, opponentName, boardSize, komi)
-				return // exit lobby loop
+				go a.doWebRTCHandshake(sc, myColor, myID, myName, opponentName, size, komi)
+				return
 
 			case "opponent_left":
-				// refresh is handled by subsequent lobby_update
+				// refresh handled by subsequent lobby_update
 
 			case "error":
 				errText := msg.ErrorText
@@ -241,7 +286,6 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 
 	sigDone := make(chan struct{})
 
-	// Relay local ICE candidates to the peer via signaling.
 	go func() {
 		for {
 			select {
@@ -267,7 +311,6 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 		sdpJSON, _ := json.Marshal(sdp)
 		sc.Send(wire.Message{Type: "offer", Payload: json.RawMessage(sdpJSON)})
 
-		// Listen for answer + ICE from White.
 		go func() {
 			for {
 				select {
@@ -282,7 +325,6 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 			}
 		}()
 	} else {
-		// White: wait for offer, then send answer.
 		go func() {
 			for {
 				select {
@@ -309,11 +351,9 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 		}()
 	}
 
-	// Wait for DataChannel to open, then launch the game.
 	go func() {
 		select {
 		case <-peer.Ready():
-			// DataChannel opened — proceed to game launch.
 		case <-sc.Done():
 			peer.Close()
 			fyne.Do(func() {
@@ -322,12 +362,11 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 			})
 			return
 		}
-		close(sigDone) // stop all signaling read goroutines
+		close(sigDone)
 
 		cfg := gamestate.Config{BoardSize: boardSize, Komi: komi, Superko: false}
 
 		if myColor == gamestate.Black {
-			// Black sends game config to White.
 			if err := peer.Send(p2p.GameMessage{
 				Type:      p2p.MsgGameConfig,
 				BoardSize: boardSize,
@@ -340,10 +379,8 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 				return
 			}
 		} else {
-			// White waits for game config from Black.
 			msg, ok := <-peer.Recv()
 			if !ok {
-				// DataChannel closed before config arrived.
 				fyne.Do(func() {
 					dialog.ShowError(fmt.Errorf("connection lost before game config received"), a.win)
 					a.ShowMenu()
@@ -376,4 +413,73 @@ func (a *App) handleSignalingMsg(peer *p2p.Peer, msg wire.Message) {
 		json.Unmarshal(msg.Payload, &cand)
 		peer.AddICECandidate(cand)
 	}
+}
+
+// Rankings types and helpers.
+
+type topWinner struct {
+	Name string `json:"name"`
+	Wins int    `json:"wins"`
+}
+
+type opponentRecord struct {
+	Name       string `json:"name"`
+	TotalGames int    `json:"total_games"`
+	MyWins     int    `json:"my_wins"`
+	MyLosses   int    `json:"my_losses"`
+}
+
+type rankingsResponse struct {
+	TopWinners  []topWinner      `json:"top_winners"`
+	MyOpponents []opponentRecord `json:"my_opponents"`
+}
+
+func httpBaseURL(wsURL string) string {
+	s := strings.TrimSuffix(wsURL, "/ws")
+	if strings.HasPrefix(s, "wss://") {
+		return "https://" + s[6:]
+	}
+	if strings.HasPrefix(s, "ws://") {
+		return "http://" + s[5:]
+	}
+	return s
+}
+
+func fetchRankings(wsURL, userID string) (*rankingsResponse, error) {
+	url := httpBaseURL(wsURL) + "/api/stats/rankings"
+	if userID != "" {
+		url += "?userID=" + userID
+	}
+	resp, err := http.Get(url) //nolint:noctx
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var r rankingsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func renderTopWinners(winners []topWinner) string {
+	if len(winners) == 0 {
+		return "Top Winners\n—\nNo data yet"
+	}
+	s := "Top Winners\n"
+	for i, w := range winners {
+		s += fmt.Sprintf("%d. %s — %d wins\n", i+1, w.Name, w.Wins)
+	}
+	return strings.TrimRight(s, "\n")
+}
+
+func renderMyOpponents(opps []opponentRecord) string {
+	if len(opps) == 0 {
+		return "My Opponents\n—\nNo games yet"
+	}
+	s := "My Opponents\n"
+	for _, o := range opps {
+		s += fmt.Sprintf("%s — %d games (%dW / %dL)\n", o.Name, o.TotalGames, o.MyWins, o.MyLosses)
+	}
+	return strings.TrimRight(s, "\n")
 }

@@ -510,7 +510,7 @@ func (gs *GameScreen) refreshUI() {
 				time.AfterFunc(4*time.Second, func() {
 					fyne.Do(func() {
 						gs.peer.Close()
-						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, boardSize, komi, nil)
+						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, nil)
 					})
 				})
 			})

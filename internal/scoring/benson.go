@@ -24,15 +24,15 @@ func BensonDeadStones(board *gamestate.GameBoard) map[gamestate.Point]bool {
 		alive[i] = true
 	}
 
-	// Iteratively remove groups that have no private vital regions.
-	// A group with at least 1 private vital vacant is considered alive.
+	// Iteratively remove groups that have < 2 vital regions.
+	// A group is unconditionally alive (pass-alive) iff it has ≥2 vital regions.
 	for {
 		changed := false
 		for i, g := range groups {
 			if !alive[i] {
 				continue
 			}
-			if vitalVacantCount(board, i, g, alive, groupOf) < 1 {
+			if vitalRegionCount(board, i, g, alive, groupOf) < 2 {
 				alive[i] = false
 				changed = true
 			}
@@ -85,32 +85,45 @@ func findGroups(board *gamestate.GameBoard) []stoneGroup {
 	return groups
 }
 
-// vitalVacantCount counts how many vital empty points group gi has.
-// A vital vacant is an empty point whose only stone-neighbors are from group gi.
-func vitalVacantCount(board *gamestate.GameBoard, gi int, g stoneGroup, alive []bool, groupOf map[gamestate.Point]int) int {
+// vitalRegionCount counts how many vital regions group gi has.
+// A vital region is a maximal connected empty region that borders only group gi.
+func vitalRegionCount(board *gamestate.GameBoard, gi int, g stoneGroup, alive []bool, groupOf map[gamestate.Point]int) int {
+	visited := make(map[gamestate.Point]bool)
 	count := 0
 
-	// Check each empty cell to see if all its stone neighbors belong to group gi
+	// Find all connected empty regions and count those that border only gi
 	board.ForEach(func(p gamestate.Point, c gamestate.Color) {
-		if c != gamestate.Empty {
+		if c != gamestate.Empty || visited[p] {
 			return
 		}
 
-		// Find all live groups adjacent to this empty point
-		neighbors := board.Neighbors(p)
-		adjacentGroups := make(map[int]bool)
+		// BFS to find the full empty region
+		queue := []gamestate.Point{p}
+		visited[p] = true
+		borderingGroups := make(map[int]bool)
 
-		for _, nb := range neighbors {
-			if board.At(nb) != gamestate.Empty {
-				idx, ok := groupOf[nb]
-				if ok && alive[idx] {
-					adjacentGroups[idx] = true
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+
+			for _, nb := range board.Neighbors(cur) {
+				if board.At(nb) == gamestate.Empty {
+					if !visited[nb] {
+						visited[nb] = true
+						queue = append(queue, nb)
+					}
+				} else {
+					// Found a stone; check which live group it belongs to
+					idx, ok := groupOf[nb]
+					if ok && alive[idx] {
+						borderingGroups[idx] = true
+					}
 				}
 			}
 		}
 
-		// Count as vital only if the only adjacent live group is gi
-		if len(adjacentGroups) == 1 && adjacentGroups[gi] {
+		// If this region borders only group gi, count it as a vital region
+		if len(borderingGroups) == 1 && borderingGroups[gi] {
 			count++
 		}
 	})

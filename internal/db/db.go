@@ -108,6 +108,91 @@ func (db *DB) SaveGame(g GameRecord) error {
 	return err
 }
 
+type TopWinner struct {
+	Name string `json:"name"`
+	Wins int    `json:"wins"`
+}
+
+type OpponentRecord struct {
+	Name       string `json:"name"`
+	TotalGames int    `json:"total_games"`
+	MyWins     int    `json:"my_wins"`
+	MyLosses   int    `json:"my_losses"`
+}
+
+// GetTopWinners returns the top n players ordered by wins (only players with ≥1 win).
+func (db *DB) GetTopWinners(limit int) ([]TopWinner, error) {
+	rows, err := db.sql.Query(`
+		SELECT u.name,
+			COUNT(CASE
+				WHEN (g.black_player_id = u.id AND g.winner_color = 'black')
+				  OR (g.white_player_id = u.id AND g.winner_color = 'white')
+				THEN 1 END) AS wins
+		FROM users u
+		JOIN games g ON u.id IN (g.black_player_id, g.white_player_id)
+		GROUP BY u.id, u.name
+		HAVING COUNT(CASE
+			WHEN (g.black_player_id = u.id AND g.winner_color = 'black')
+			  OR (g.white_player_id = u.id AND g.winner_color = 'white')
+			THEN 1 END) > 0
+		ORDER BY wins DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TopWinner
+	for rows.Next() {
+		var w TopWinner
+		if err := rows.Scan(&w.Name, &w.Wins); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// GetMyOpponents returns the top n opponents the given user has played most against,
+// with total games and the user's win/loss record vs each opponent.
+func (db *DB) GetMyOpponents(userID string, limit int) ([]OpponentRecord, error) {
+	rows, err := db.sql.Query(`
+		SELECT
+			opp.name,
+			COUNT(g.id) AS total_games,
+			COUNT(CASE
+				WHEN (g.black_player_id = $1 AND g.winner_color = 'black')
+				  OR (g.white_player_id = $1 AND g.winner_color = 'white')
+				THEN 1 END) AS my_wins,
+			COUNT(CASE
+				WHEN (g.black_player_id = $1 AND g.winner_color = 'white')
+				  OR (g.white_player_id = $1 AND g.winner_color = 'black')
+				THEN 1 END) AS my_losses
+		FROM games g
+		JOIN users opp ON opp.id = CASE
+			WHEN g.black_player_id = $1 THEN g.white_player_id
+			ELSE g.black_player_id
+		END
+		WHERE $1 IN (g.black_player_id, g.white_player_id)
+		GROUP BY opp.id, opp.name
+		ORDER BY total_games DESC
+		LIMIT $2
+	`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []OpponentRecord
+	for rows.Next() {
+		var o OpponentRecord
+		if err := rows.Scan(&o.Name, &o.TotalGames, &o.MyWins, &o.MyLosses); err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // GetStats returns per-player win statistics ordered by wins descending.
 func (db *DB) GetStats() ([]PlayerStat, error) {
 	rows, err := db.sql.Query(`

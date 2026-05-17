@@ -211,9 +211,36 @@ func TestCalculateJapanese_Captures(t *testing.T) {
 	}
 }
 
-func TestBensonDeadStones_SingleStone(t *testing.T) {
-	// Una sola piedra negra en el centro de un tablero 9x9.
-	// Esta piedra tiene múltiples vital regions alrededor (NO debería estar muerta).
+func TestBensonDeadStones_TwoEyes(t *testing.T) {
+	// Grupo negro con 2 ojos (regiones vitales claras).
+	// Estructura: [B B B]
+	//            [B . B]
+	//            [B B B]
+	// El . es un ojo, y hay otra región vital afuera.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Crear un grupo sólido 3x3 con un hueco
+	for x := 1; x <= 3; x++ {
+		board.PlaceStone(gamestate.Point{x, 1}, gamestate.Black, false)
+		board.PlaceStone(gamestate.Point{x, 3}, gamestate.Black, false)
+	}
+	board.PlaceStone(gamestate.Point{1, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{3, 2}, gamestate.Black, false)
+	// (2,2) es el ojo interior
+
+	dead := BensonDeadStones(board)
+
+	// El grupo tiene 2 regiones vitales (interior + exterior) → no debería estar muerto
+	if dead[gamestate.Point{1, 1}] {
+		t.Error("group with 2 eyes should NOT be dead")
+	}
+}
+
+func TestBensonDeadStones_SingleStone_IsDead(t *testing.T) {
+	// Una sola piedra aislada tiene solo 1 región vital → debería estar muerta según Benson.
 	board, err := gamestate.NewGameBoard(9)
 	if err != nil {
 		t.Fatal(err)
@@ -222,27 +249,8 @@ func TestBensonDeadStones_SingleStone(t *testing.T) {
 
 	dead := BensonDeadStones(board)
 
-	if dead[gamestate.Point{4, 4}] {
-		t.Error("single stone in center should NOT be dead")
-	}
-}
-
-func TestBensonDeadStones_TwoSeparateGroups(t *testing.T) {
-	// Negro en (2,2) y blanco en (6,6). Ambas tienen mucho espacio vacío alrededor.
-	// Ninguna debería estar muerta.
-	board, err := gamestate.NewGameBoard(9)
-	if err != nil {
-		t.Fatal(err)
-	}
-	board.PlaceStone(gamestate.Point{2, 2}, gamestate.Black, false)
-	board.PlaceStone(gamestate.Point{6, 6}, gamestate.White, false)
-
-	dead := BensonDeadStones(board)
-
-	if dead[gamestate.Point{2, 2}] {
-		t.Error("black stone at (2,2) should NOT be dead")
-	}
-	if dead[gamestate.Point{6, 6}] {
-		t.Error("white stone at (6,6) should NOT be dead")
+	// Benson es conservador: sin 2 ojos, la piedra está muerta
+	if !dead[gamestate.Point{4, 4}] {
+		t.Error("single stone without 2 eyes should be dead by Benson's definition")
 	}
 }

@@ -57,6 +57,7 @@ func main() {
 	}
 	if database != nil {
 		mux.HandleFunc("/api/stats", makeStatsHandler(database))
+		mux.HandleFunc("/api/stats/rankings", makeRankingsHandler(database))
 	}
 
 	mux.Handle("/", http.FileServer(http.Dir(webDir)))
@@ -184,6 +185,44 @@ func makeResetPasswordHandler(a *auth.Client) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"message": "password reset"})
+	}
+}
+
+func makeRankingsHandler(database *db.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+
+		type response struct {
+			TopWinners  []db.TopWinner      `json:"top_winners"`
+			MyOpponents []db.OpponentRecord `json:"my_opponents"`
+		}
+
+		winners, err := database.GetTopWinners(10)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if winners == nil {
+			winners = []db.TopWinner{}
+		}
+
+		var opponents []db.OpponentRecord
+		if uid := r.URL.Query().Get("userID"); uid != "" {
+			opponents, err = database.GetMyOpponents(uid, 10)
+			if err != nil {
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+		}
+		if opponents == nil {
+			opponents = []db.OpponentRecord{}
+		}
+
+		json.NewEncoder(w).Encode(response{TopWinners: winners, MyOpponents: opponents})
 	}
 }
 
