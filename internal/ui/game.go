@@ -475,7 +475,7 @@ func (gs *GameScreen) refreshUI() {
 		gs.toggleScoreBtn.Show()
 		gs.scoreLine.Show()
 		gs.phaseLbl.SetText("")
-		gs.updateScoreCard(komi, resigned, false)
+		gs.updateScoreCard(komi, resigned, false, leftName, rightName, leftIsBlack)
 
 	case gamestate.PhaseEnded:
 		gs.passBtn.Hide()
@@ -484,7 +484,7 @@ func (gs *GameScreen) refreshUI() {
 		gs.toggleScoreBtn.Show()
 		gs.scoreLine.Hide()
 		gs.phaseLbl.SetText("")
-		gs.updateScoreCard(komi, resigned, true)
+		gs.updateScoreCard(komi, resigned, true, leftName, rightName, leftIsBlack)
 
 		// Online: send game_over once, return to lobby after 4s.
 		if gs.peer != nil && gs.sig != nil {
@@ -543,7 +543,7 @@ func setPillActive(bg *canvas.Rectangle, active bool) {
 	}
 }
 
-func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, ended bool) {
+func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, ended bool, leftName, rightName string, leftIsBlack bool) {
 	gs.mu.RLock()
 	result := scoring.CalculateJapanese(gs.game.Board, gs.game.DeadStones, komi)
 	tmap := scoring.TerritoryMap(gs.game.Board, gs.game.DeadStones)
@@ -576,17 +576,45 @@ func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, en
 
 	if ended {
 		if resigned != gamestate.Empty {
-			loser, winner := "Black", "White"
+			loserColor := gamestate.Black
 			if resigned == gamestate.White {
-				loser, winner = "White", "Black"
+				loserColor = gamestate.White
 			}
-			gs.scoreWinnerLbl.SetText(fmt.Sprintf("%s resigned — %s wins", loser, winner))
+			var loserName, winnerName string
+			if loserColor == gamestate.Black {
+				if leftIsBlack {
+					loserName = leftName
+					winnerName = rightName
+				} else {
+					loserName = rightName
+					winnerName = leftName
+				}
+			} else {
+				if leftIsBlack {
+					loserName = rightName
+					winnerName = leftName
+				} else {
+					loserName = leftName
+					winnerName = rightName
+				}
+			}
+			gs.scoreWinnerLbl.SetText(fmt.Sprintf("%s resigned — %s wins", loserName, winnerName))
 		} else {
-			winner := "Black"
-			if result.Winner == gamestate.White {
-				winner = "White"
+			var winnerName string
+			if result.Winner == gamestate.Black {
+				if leftIsBlack {
+					winnerName = leftName
+				} else {
+					winnerName = rightName
+				}
+			} else {
+				if leftIsBlack {
+					winnerName = rightName
+				} else {
+					winnerName = leftName
+				}
 			}
-			gs.scoreWinnerLbl.SetText(fmt.Sprintf("%s wins (+%.1f)", winner, result.Margin))
+			gs.scoreWinnerLbl.SetText(fmt.Sprintf("%s wins (+%.1f)", winnerName, result.Margin))
 		}
 	} else {
 		gs.scoreWinnerLbl.SetText("")
