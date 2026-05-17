@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"fmt"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -71,6 +72,22 @@ func (db *DB) migrate() error {
 		}
 	}
 	return nil
+}
+
+// ValidateSession looks up a Neon Auth session token and returns the user's details.
+// Neon Auth (Better Auth) stores sessions in neon_auth.session and users in neon_auth."user".
+func (db *DB) ValidateSession(token string) (userID, email, name string, err error) {
+	row := db.sql.QueryRow(`
+		SELECT s.user_id, u.email, u.name
+		FROM neon_auth.session s
+		JOIN neon_auth."user" u ON u.id = s.user_id
+		WHERE s.token = $1 AND s.expires_at > NOW()
+	`, token)
+	err = row.Scan(&userID, &email, &name)
+	if err == sql.ErrNoRows {
+		return "", "", "", fmt.Errorf("invalid or expired session")
+	}
+	return userID, email, name, err
 }
 
 // UpsertUser creates or updates a user row. Safe to call on every login.

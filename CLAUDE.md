@@ -178,7 +178,7 @@ go run ./cmd/client
 - **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.
 - **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName)`. For local games pass `nil, "", ""` for the last three.
 - **`unpairIfPlaying` race** — both players send `game_over`; `unpairIfPlaying` atomically checks and clears `StatusPlaying` under write lock so only one goroutine proceeds to `db.SaveGame`. Never call `unpair` separately before checking — that's the race.
-- **Stack Auth headers** — Register/Login use `x-stack-project-id` + `x-stack-secret-server-key` (server secret, NOT publishable key). `ValidateToken` uses `Authorization: Bearer <JWT>` with the same headers.
+- **Neon Auth session validation** — token validation is done via a SQL query on `neon_auth.session` (Better Auth table). No auth secrets needed — session lookup uses the existing DB connection.
 - **JWT is never persisted** — held only in `App.JWT` in memory. If the app restarts, the user must log in again.
 
 ## Deployment (Render)
@@ -197,11 +197,9 @@ Render free tier spins down after inactivity. UptimeRobot (free) pings `/health`
 
 **Required environment variables (set in Render dashboard):**
 - `DATABASE_URL` — Neon connection string (`postgresql://...?sslmode=require`)
-- `STACK_PROJECT_ID` — from Neon Console → Auth → Project Settings
-- `STACK_SECRET_KEY` — from Neon Console → Auth → Project Settings (starts with `ssk_`)
-- `STACK_AUTH_API_URL` — `https://api.stack-auth.com`
+- `NEON_AUTH_URL` — from Neon Console → Auth → Auth URL (e.g. `https://ep-xxx.neonauth.aws.neon.tech/neondb/auth`)
 
-Without `STACK_PROJECT_ID`/`STACK_SECRET_KEY` the server starts without auth: no `/api/auth/*` endpoints, no JWT validation, games not saved to DB.
+Without `NEON_AUTH_URL` the server starts without auth: no `/api/auth/*` endpoints, no session validation, games not saved to DB.
 
 ## Client Configuration
 

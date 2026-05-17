@@ -162,9 +162,7 @@ The server and web client are deployed on [Render](https://render.com) (free web
 | Variable | Description |
 |---|---|
 | `DATABASE_URL` | Neon connection string (`postgresql://...?sslmode=require`) |
-| `STACK_PROJECT_ID` | Neon Console → Auth → Project Settings |
-| `STACK_SECRET_KEY` | Neon Console → Auth → Project Settings (starts with `ssk_`) |
-| `STACK_AUTH_API_URL` | `https://api.stack-auth.com` |
+| `NEON_AUTH_URL` | Neon Console → Auth → Auth URL |
 
 The Dockerfile builds both the server binary and the WASM client in a single multi-stage build, then serves them from the same Alpine container.
 

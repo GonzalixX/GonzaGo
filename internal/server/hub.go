@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gonzabobillo/gonzago/internal/auth"
 	"github.com/gonzabobillo/gonzago/internal/db"
 	"github.com/gorilla/websocket"
 )
@@ -107,16 +106,18 @@ type Hub struct {
 	challengeMu sync.Mutex
 	challenges  map[string]string // challengerID → targetID
 	db          *db.DB            // nil if DATABASE_URL not set
-	auth        *auth.Client      // nil if auth not configured
+	authEnabled bool              // true when NEON_AUTH_URL is configured
 }
 
-// NewHub returns a ready Hub. database and authClient may be nil (auth/persistence disabled).
-func NewHub(database *db.DB, authClient *auth.Client) *Hub {
+// NewHub returns a ready Hub. database may be nil (persistence disabled).
+// authEnabled should be true when NEON_AUTH_URL is set; the hub will then require
+// a valid session token on every WebSocket connection.
+func NewHub(database *db.DB, authEnabled bool) *Hub {
 	return &Hub{
-		players:    newPlayerStore(),
-		challenges: make(map[string]string),
-		db:         database,
-		auth:       authClient,
+		players:     newPlayerStore(),
+		challenges:  make(map[string]string),
+		db:          database,
+		authEnabled: authEnabled,
 	}
 }
 
@@ -124,17 +125,17 @@ func NewHub(database *db.DB, authClient *auth.Client) *Hub {
 func (h *Hub) Run() {}
 
 // ServeWS is the HTTP handler for /ws.
-// If auth is configured, requires a valid JWT in the ?token= query parameter.
+// If auth is enabled, requires a valid Neon Auth session token in the ?token= query parameter.
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	var userID string
-	if h.auth != nil {
+	if h.authEnabled {
 		token := r.URL.Query().Get("token")
 		if token == "" {
 			http.Error(w, "missing token", http.StatusUnauthorized)
 			return
 		}
 		var err error
-		userID, _, _, err = h.auth.ValidateToken(token)
+		userID, _, _, err = h.db.ValidateSession(token)
 		if err != nil {
 			log.Printf("hub: invalid token: %v", err)
 			http.Error(w, "invalid token", http.StatusUnauthorized)

@@ -32,18 +32,14 @@ func main() {
 	}
 
 	var authClient *auth.Client
-	if pid := os.Getenv("STACK_PROJECT_ID"); pid != "" {
-		authClient = auth.New(
-			envOrDefault("STACK_AUTH_API_URL", "https://api.stack-auth.com"),
-			pid,
-			os.Getenv("STACK_SECRET_KEY"),
-		)
+	if authURL := os.Getenv("NEON_AUTH_URL"); authURL != "" {
+		authClient = auth.New(authURL)
 		log.Println("auth configured")
 	} else {
-		log.Println("STACK_PROJECT_ID not set — running without auth")
+		log.Println("NEON_AUTH_URL not set — running without auth")
 	}
 
-	hub := server.NewHub(database, authClient)
+	hub := server.NewHub(database, authClient != nil && database != nil)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", hub.ServeWS)
@@ -128,17 +124,16 @@ func makeLoginHandler(a *auth.Client, database *db.DB) http.HandlerFunc {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		userID, token, err := a.Login(req.Email, req.Password)
+		userID, name, token, err := a.Login(req.Email, req.Password)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		_, email, displayName, valErr := a.ValidateToken(token)
-		if valErr == nil {
-			database.UpsertUser(userID, displayName, email)
+		if err := database.UpsertUser(userID, name, req.Email); err != nil {
+			log.Printf("login: upsert user: %v", err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(authAPIResponse{UserID: userID, Name: displayName, Token: token})
+		json.NewEncoder(w).Encode(authAPIResponse{UserID: userID, Name: name, Token: token})
 	}
 }
 
@@ -157,4 +152,3 @@ func makeStatsHandler(database *db.DB) http.HandlerFunc {
 		json.NewEncoder(w).Encode(stats)
 	}
 }
-
