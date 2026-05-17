@@ -276,3 +276,26 @@ func TestCapture_Group(t *testing.T) {
 		t.Errorf("Prisoners(Black) = %d, want 2", gb.Prisoners(Black))
 	}
 }
+
+func TestPlaceStone_SuperkoSubsumesKo(t *testing.T) {
+	// With superko enabled, a simple ko recapture must return ErrSuperko, not ErrKo.
+	b, _ := NewGameBoard(9)
+	b.PlaceStone(Point{0, 0}, Black, false)
+	b.PlaceStone(Point{1, 0}, Black, false)
+	b.PlaceStone(Point{2, 0}, Black, false)
+	b.PlaceStone(Point{0, 1}, Black, false)
+	b.PlaceStone(Point{2, 1}, Black, false)
+	b.PlaceStone(Point{0, 2}, White, false)
+	b.PlaceStone(Point{2, 2}, White, false)
+	b.PlaceStone(Point{1, 3}, White, false)
+	b.PlaceStone(Point{1, 1}, White, false)
+	// Black captures W(1,1)
+	if err := b.PlaceStone(Point{1, 2}, Black, false); err != nil {
+		t.Fatalf("capture should succeed: %v", err)
+	}
+	// White tries to recapture with superko enabled — must get ErrSuperko
+	err := b.PlaceStone(Point{1, 1}, White, true)
+	if err != ErrSuperko {
+		t.Errorf("want ErrSuperko, got %v", err)
+	}
+}

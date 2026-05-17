@@ -194,21 +194,20 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 	// 5. Calculate hash of the new state
 	newHash := gb.ZobristHash()
 
-	// 6. Simple ko: is the new state equal to the state before the last move?
-	// history[len-1] is the current state (before this move).
-	// We compare with history[len-2] which is the state just before the previous move.
-	if len(gb.history) >= 2 && newHash == gb.history[len(gb.history)-2] {
-		gb.restore(snap)
-		return ErrKo
-	}
-
-	// 7. Superko: did the new state appear before in history?
+	// 6. Ko / Superko check
 	if checkSuperko {
+		// Superko subsumes simple Ko: check against entire history.
 		for _, h := range gb.history {
 			if newHash == h {
 				gb.restore(snap)
 				return ErrSuperko
 			}
+		}
+	} else {
+		// Simple Ko only: new state must not equal the state two moves ago.
+		if len(gb.history) >= 2 && newHash == gb.history[len(gb.history)-2] {
+			gb.restore(snap)
+			return ErrKo
 		}
 	}
 
