@@ -39,6 +39,8 @@ func main() {
 		log.Println("NEON_AUTH_URL not set — running without auth")
 	}
 
+	publicURL := envOrDefault("PUBLIC_URL", "https://gonzago.onrender.com")
+
 	hub := server.NewHub(database, authClient != nil && database != nil)
 
 	mux := http.NewServeMux()
@@ -50,6 +52,8 @@ func main() {
 	if authClient != nil && database != nil {
 		mux.HandleFunc("/api/auth/register", makeRegisterHandler(authClient, database))
 		mux.HandleFunc("/api/auth/login", makeLoginHandler(authClient, database))
+		mux.HandleFunc("/api/auth/forgot-password", makeForgotPasswordHandler(authClient, publicURL))
+		mux.HandleFunc("/api/auth/reset-password", makeResetPasswordHandler(authClient))
 	}
 	if database != nil {
 		mux.HandleFunc("/api/stats", makeStatsHandler(database))
@@ -134,6 +138,52 @@ func makeLoginHandler(a *auth.Client, database *db.DB) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(authAPIResponse{UserID: userID, Name: name, Token: token})
+	}
+}
+
+func makeForgotPasswordHandler(a *auth.Client, publicURL string) http.HandlerFunc {
+	redirectTo := publicURL + "/reset-password"
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Email string `json:"email"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if err := a.ForgotPassword(req.Email, redirectTo); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"message": "email sent"})
+	}
+}
+
+func makeResetPasswordHandler(a *auth.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Token       string `json:"token"`
+			NewPassword string `json:"new_password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token == "" || req.NewPassword == "" {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if err := a.ResetPassword(req.Token, req.NewPassword); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"message": "password reset"})
 	}
 }
 
