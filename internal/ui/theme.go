@@ -4,6 +4,7 @@ import (
 	"image/color"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/theme"
 )
 
@@ -79,4 +80,35 @@ func (t *gonzaTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
 
 func (t *gonzaTheme) Size(name fyne.ThemeSizeName) float32 {
 	return theme.DefaultTheme().Size(name)
+}
+
+// vSpacer returns a transparent rectangle that adds a fixed vertical gap.
+func vSpacer(h float32) fyne.CanvasObject {
+	r := canvas.NewRectangle(color.Transparent)
+	r.SetMinSize(fyne.NewSize(0, h))
+	return r
+}
+
+// widthEnforcer returns a transparent rectangle that forces a minimum width on a VBox.
+func widthEnforcer(w float32) fyne.CanvasObject {
+	r := canvas.NewRectangle(color.Transparent)
+	r.SetMinSize(fyne.NewSize(w, 0))
+	return r
+}
+
+// bigTitle creates a large centered title in neon magenta, used for the GonzaGo logo.
+func bigTitle(text string) *canvas.Text {
+	t := canvas.NewText(text, color.RGBA{255, 60, 180, 255})
+	t.TextSize = 54
+	t.TextStyle = fyne.TextStyle{Bold: true}
+	t.Alignment = fyne.TextAlignCenter
+	return t
+}
+
+// screenSubtitle creates a small centered subtitle in muted lavender.
+func screenSubtitle(text string) *canvas.Text {
+	t := canvas.NewText(text, color.RGBA{240, 232, 255, 140})
+	t.TextSize = 15
+	t.Alignment = fyne.TextAlignCenter
+	return t
 }

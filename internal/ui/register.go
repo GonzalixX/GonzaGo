@@ -3,13 +3,12 @@ package ui
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 )
 
 // ShowRegister renders the registration screen.
 func (a *App) ShowRegister() {
-	title := widget.NewLabelWithStyle("Create Account", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-
 	nameEntry := widget.NewEntry()
 	nameEntry.SetPlaceHolder("Display name")
 
@@ -57,18 +56,33 @@ func (a *App) ShowRegister() {
 		a.ShowLogin()
 	})
 
-	content := container.NewCenter(container.NewVBox(
-		title,
-		widget.NewSeparator(),
+	form := container.NewVBox(
+		widthEnforcer(380),
 		nameEntry,
+		vSpacer(6),
 		emailEntry,
+		vSpacer(6),
 		passwordEntry,
+		vSpacer(4),
 		errorLbl,
 		spinner,
+		vSpacer(14),
 		registerBtn,
+		vSpacer(20),
 		widget.NewSeparator(),
+		vSpacer(20),
 		backBtn,
-	))
+	)
+
+	content := container.NewVBox(
+		layout.NewSpacer(),
+		container.NewCenter(bigTitle("GonzaGo")),
+		vSpacer(10),
+		container.NewCenter(screenSubtitle("Create your account")),
+		vSpacer(50),
+		container.NewCenter(form),
+		layout.NewSpacer(),
+	)
 
 	a.setContent(content)
 }

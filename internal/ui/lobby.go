@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 	"github.com/gonzabobillo/gonzago/internal/p2p"
@@ -52,10 +53,7 @@ func showGameConfigDialog(win fyne.Window, onConfirm func(boardSize int, komi fl
 
 // ShowMenu renders the main menu screen.
 func (a *App) ShowMenu() {
-	title := widget.NewLabelWithStyle("GonzaGo", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	subtitle := widget.NewLabelWithStyle("Go game", fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
-
-	localBtn := widget.NewButton("Play Local (2 players, same device)", func() {
+	localBtn := widget.NewButton("Play Local  —  2 players, same device", func() {
 		showGameConfigDialog(a.win, func(boardSize int, komi float64) {
 			a.startLocalGame(boardSize, komi)
 		})
@@ -103,20 +101,44 @@ func (a *App) ShowMenu() {
 		a.ShowLogin()
 	})
 
-	userLbl := widget.NewLabelWithStyle(fmt.Sprintf("Logged in as: %s", a.UserName), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
-	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Server: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
+	userLbl := widget.NewLabelWithStyle(
+		fmt.Sprintf("Logged in as  %s", a.UserName),
+		fyne.TextAlignCenter, fyne.TextStyle{Italic: true},
+	)
+	serverLbl := widget.NewLabelWithStyle(
+		fmt.Sprintf("Server: %s", a.ServerURL),
+		fyne.TextAlignCenter, fyne.TextStyle{Italic: true},
+	)
 
-	content := container.NewCenter(container.NewVBox(
-		title,
-		subtitle,
-		widget.NewSeparator(),
+	menuBox := container.NewVBox(
+		widthEnforcer(420),
 		localBtn,
+		vSpacer(16),
 		onlineBtn,
+	)
+
+	footer := container.NewVBox(
 		widget.NewSeparator(),
-		userLbl,
-		serverLbl,
-		logoutBtn,
-	))
+		vSpacer(12),
+		container.NewCenter(userLbl),
+		container.NewCenter(serverLbl),
+		vSpacer(8),
+		container.NewCenter(logoutBtn),
+		vSpacer(16),
+	)
+
+	content := container.NewBorder(
+		nil, footer, nil, nil,
+		container.NewVBox(
+			layout.NewSpacer(),
+			container.NewCenter(bigTitle("GonzaGo")),
+			vSpacer(10),
+			container.NewCenter(screenSubtitle("Play Go against a friend — local or online")),
+			vSpacer(60),
+			container.NewCenter(menuBox),
+			layout.NewSpacer(),
+		),
+	)
 
 	a.setContent(content)
 }
