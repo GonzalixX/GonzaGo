@@ -138,7 +138,7 @@ go run ./cmd/game-cli
 
 **Phase 3 — Server + web client (local dev):**
 ```powershell
-# Build WASM first
+# Build WASM first (repeat this after any change to cmd/client or internal/ui)
 $env:GOOS="js"; $env:GOARCH="wasm"
 go build -o web/gonzago.wasm ./cmd/client
 $env:GOOS=""; $env:GOARCH=""
@@ -176,10 +176,11 @@ go run ./cmd/client
 - **Territory map includes dead stone cells** — `TerritoryMap` treats `deadStones` entries as empty for flood-fill purposes
 - **Hub lock order** — always acquire `challengeMu` before `playerStore.mu` (RLock). Reversing the order causes deadlock.
 - **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.
-- **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName)`. For local games pass `nil, "", ""` for the last three.
+- **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName, opponentName)`. For local games pass `nil, "", "", ""` for the last four.
 - **`unpairIfPlaying` race** — both players send `game_over`; `unpairIfPlaying` atomically checks and clears `StatusPlaying` under write lock so only one goroutine proceeds to `db.SaveGame`. Never call `unpair` separately before checking — that's the race.
 - **Neon Auth session validation** — token validation is done via a SQL query on `neon_auth.session` (Better Auth table). No auth secrets needed — session lookup uses the existing DB connection.
 - **JWT is never persisted** — held only in `App.JWT` in memory. If the app restarts, the user must log in again.
+- **WASM is not rebuilt automatically** — `go run ./cmd/server` serves whatever `.wasm` is in `./web/`. After any change to `cmd/client` or `internal/ui`, rebuild with `GOOS=js GOARCH=wasm go build -o web/gonzago.wasm ./cmd/client` and hard-refresh the browser (`Ctrl+Shift+R`).
 
 ## Deployment (Render)
 

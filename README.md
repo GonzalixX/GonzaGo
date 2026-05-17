@@ -58,6 +58,10 @@ The **desktop client** and **web client** are the same Go code, compiled two way
 | Desktop (Windows/macOS/Linux) | `go build ./cmd/client` | native binary (requires CGO + Fyne) |
 | Web (WASM) | `GOOS=js GOARCH=wasm go build ./cmd/client` | `gonzago.wasm` (~40 MB) |
 
+**Why Go WASM instead of a JS frontend?**
+
+Go WASM is not a mainstream choice for web apps — for typical SaaS or web products, React/Vue/Svelte are the right tools, and for performance-critical WASM, Rust produces much smaller, faster binaries. But GonzaGo is a different case: the core game logic (Ko/Superko detection via Zobrist hashing, territory flood-fill, capture rules) is non-trivial and lives entirely in Go. Splitting into a Go backend + TypeScript frontend would mean either reimplementing all of that logic in TS, or routing every move through the server — adding latency and complexity to what is fundamentally a P2P game. A single codebase compiled to two targets (native binary for Fyne, WASM for the browser) is the simplest architecture that meets the requirements. The startup cost of loading the Go runtime (~40 MB) is acceptable for a game, where the player expects a loading screen anyway.
+
 ---
 
 ## Core Game Engine
