@@ -210,3 +210,39 @@ func TestCalculateJapanese_Captures(t *testing.T) {
 		t.Errorf("BlackCaptures = %d, want ≥1 (captura durante juego)", result.BlackCaptures)
 	}
 }
+
+func TestBensonDeadStones_SingleStone(t *testing.T) {
+	// Una sola piedra negra en el centro de un tablero 9x9.
+	// Esta piedra tiene múltiples vital regions alrededor (NO debería estar muerta).
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board.PlaceStone(gamestate.Point{4, 4}, gamestate.Black, false)
+
+	dead := BensonDeadStones(board)
+
+	if dead[gamestate.Point{4, 4}] {
+		t.Error("single stone in center should NOT be dead")
+	}
+}
+
+func TestBensonDeadStones_TwoSeparateGroups(t *testing.T) {
+	// Negro en (2,2) y blanco en (6,6). Ambas tienen mucho espacio vacío alrededor.
+	// Ninguna debería estar muerta.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board.PlaceStone(gamestate.Point{2, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{6, 6}, gamestate.White, false)
+
+	dead := BensonDeadStones(board)
+
+	if dead[gamestate.Point{2, 2}] {
+		t.Error("black stone at (2,2) should NOT be dead")
+	}
+	if dead[gamestate.Point{6, 6}] {
+		t.Error("white stone at (6,6) should NOT be dead")
+	}
+}
