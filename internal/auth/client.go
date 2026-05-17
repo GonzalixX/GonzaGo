@@ -76,6 +76,29 @@ func (c *Client) Login(email, password string) (userID, name, token string, err 
 	return resp.User.ID, resp.User.Name, resp.Token, nil
 }
 
+// ForgotPassword calls POST {baseURL}/forget-password.
+// redirectTo is the URL the reset link will point to (e.g. "https://gonzago.onrender.com/reset-password").
+func (c *Client) ForgotPassword(email, redirectTo string) error {
+	body, _ := json.Marshal(map[string]string{
+		"email":      email,
+		"redirectTo": redirectTo,
+	})
+	req, _ := http.NewRequest(http.MethodPost, c.baseURL+"/forget-password", bytes.NewReader(body))
+	c.setHeaders(req)
+	var out struct{}
+	return c.do(req, &out)
+}
+
+// ResetPassword calls POST {baseURL}/reset-password?token={token}.
+func (c *Client) ResetPassword(token, newPassword string) error {
+	body, _ := json.Marshal(map[string]string{"newPassword": newPassword})
+	url := c.baseURL + "/reset-password?token=" + token
+	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	c.setHeaders(req)
+	var out struct{}
+	return c.do(req, &out)
+}
+
 func (c *Client) setHeaders(req *http.Request) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", c.origin)
