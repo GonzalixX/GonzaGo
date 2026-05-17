@@ -328,11 +328,17 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 
 		if myColor == gamestate.Black {
 			// Black sends game config to White.
-			peer.Send(p2p.GameMessage{
+			if err := peer.Send(p2p.GameMessage{
 				Type:      p2p.MsgGameConfig,
 				BoardSize: boardSize,
 				Komi:      komi,
-			})
+			}); err != nil {
+				fyne.Do(func() {
+					dialog.ShowError(fmt.Errorf("failed to send game config: %v", err), a.win)
+					a.ShowMenu()
+				})
+				return
+			}
 		} else {
 			// White waits for game config from Black.
 			msg, ok := <-peer.Recv()

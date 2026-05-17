@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 	"github.com/gonzabobillo/gonzago/internal/p2p"
@@ -141,6 +142,22 @@ func (gs *GameScreen) p2pLoop() {
 	}
 }
 
+// sendMsg sends a P2P message and handles connection failure.
+// Returns false if the send failed; the caller should stop processing.
+func (gs *GameScreen) sendMsg(m p2p.GameMessage) bool {
+	if err := gs.peer.Send(m); err != nil {
+		fyne.Do(func() {
+			dialog.ShowError(fmt.Errorf("connection lost: %v", err), gs.app.win)
+			if gs.sig != nil {
+				gs.sig.Close()
+			}
+			gs.app.ShowMenu()
+		})
+		return false
+	}
+	return true
+}
+
 // handleNetMsg applies a message received from the remote peer.
 func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
 	opponent := gamestate.White
@@ -188,7 +205,9 @@ func (gs *GameScreen) handleBoardTap(x, y int) {
 		if gs.game.ToggleDeadStone(p) == nil {
 			gs.mu.Unlock()
 			if gs.peer != nil {
-				gs.peer.Send(p2p.GameMessage{Type: p2p.MsgDeadMark, X: x, Y: y})
+				if !gs.sendMsg(p2p.GameMessage{Type: p2p.MsgDeadMark, X: x, Y: y}) {
+					return
+				}
 			}
 			gs.refreshUI()
 			return
@@ -211,7 +230,9 @@ func (gs *GameScreen) handleBoardTap(x, y int) {
 			gs.mu.Unlock()
 			gs.board.LastMove = lm
 			if gs.peer != nil {
-				gs.peer.Send(p2p.GameMessage{Type: p2p.MsgMove, X: x, Y: y})
+				if !gs.sendMsg(p2p.GameMessage{Type: p2p.MsgMove, X: x, Y: y}) {
+					return
+				}
 			}
 			gs.refreshUI()
 			return
@@ -242,7 +263,7 @@ func (gs *GameScreen) doPass() {
 
 	gs.board.LastMove = nil
 	if gs.peer != nil {
-		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgPass})
+		gs.sendMsg(p2p.GameMessage{Type: p2p.MsgPass})
 	}
 	gs.refreshUI()
 }
@@ -257,7 +278,7 @@ func (gs *GameScreen) doResign() {
 	gs.mu.Unlock()
 
 	if gs.peer != nil {
-		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgResign})
+		gs.sendMsg(p2p.GameMessage{Type: p2p.MsgResign})
 	}
 	gs.refreshUI()
 }
@@ -278,7 +299,7 @@ func (gs *GameScreen) doAcceptScore() {
 	gs.mu.Unlock()
 
 	if gs.peer != nil {
-		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgScoreAccept})
+		gs.sendMsg(p2p.GameMessage{Type: p2p.MsgScoreAccept})
 	}
 	gs.refreshUI()
 }
@@ -293,7 +314,7 @@ func (gs *GameScreen) doRejectScore() {
 	gs.mu.Unlock()
 
 	if gs.peer != nil {
-		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgScoreReject})
+		gs.sendMsg(p2p.GameMessage{Type: p2p.MsgScoreReject})
 	}
 	gs.refreshUI()
 }
