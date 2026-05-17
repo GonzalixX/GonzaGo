@@ -48,15 +48,98 @@ func BensonDeadStones(board *gamestate.GameBoard) map[gamestate.Point]bool {
 		}
 	}
 
+	// A stone is dead only if it lies inside a vital region of an opposing
+	// pass-alive group. Stones that are simply "not pass-alive" but sit in
+	// neutral/contested space are NOT dead — they may yet make eyes or connect.
 	dead := make(map[gamestate.Point]bool)
 	for i, g := range groups {
 		if !alive[i] {
-			for p := range g.stones {
-				dead[p] = true
-			}
+			continue
 		}
+		markStonesInVitalRegions(board, i, g, alive, groupOf, dead)
 	}
 	return dead
+}
+
+// markStonesInVitalRegions: for a pass-alive group gi, finds all of its vital
+// regions and marks every opponent stone inside them as dead.
+func markStonesInVitalRegions(board *gamestate.GameBoard, gi int, g stoneGroup, alive []bool, groupOf map[gamestate.Point]int, dead map[gamestate.Point]bool) {
+	isRegionPoint := func(p gamestate.Point) bool {
+		if board.At(p) == gamestate.Empty {
+			return true
+		}
+		idx, ok := groupOf[p]
+		if !ok {
+			return false
+		}
+		return idx != gi
+	}
+
+	visited := make(map[gamestate.Point]bool)
+
+	board.ForEach(func(p gamestate.Point, c gamestate.Color) {
+		if visited[p] || !isRegionPoint(p) {
+			return
+		}
+
+		queue := []gamestate.Point{p}
+		visited[p] = true
+		var regionPoints []gamestate.Point
+		giEncloses := true
+
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			regionPoints = append(regionPoints, cur)
+
+			for _, nb := range board.Neighbors(cur) {
+				if isRegionPoint(nb) {
+					if !visited[nb] {
+						visited[nb] = true
+						queue = append(queue, nb)
+					}
+				} else {
+					if idx, ok := groupOf[nb]; !ok || idx != gi {
+						giEncloses = false
+					}
+				}
+			}
+		}
+
+		if !giEncloses {
+			return
+		}
+
+		// Verify every empty point in the region touches gi (Benson's vital condition)
+		allEmptyTouchGi := true
+		for _, rp := range regionPoints {
+			if board.At(rp) != gamestate.Empty {
+				continue
+			}
+			touchesGi := false
+			for _, nb := range board.Neighbors(rp) {
+				if g.stones[nb] {
+					touchesGi = true
+					break
+				}
+			}
+			if !touchesGi {
+				allEmptyTouchGi = false
+				break
+			}
+		}
+
+		if !allEmptyTouchGi {
+			return
+		}
+
+		// This is a vital region of gi: mark every stone inside (opponents) as dead.
+		for _, rp := range regionPoints {
+			if board.At(rp) != gamestate.Empty {
+				dead[rp] = true
+			}
+		}
+	})
 }
 
 type stoneGroup struct {

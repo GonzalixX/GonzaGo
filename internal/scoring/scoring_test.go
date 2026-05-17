@@ -242,13 +242,9 @@ func TestBensonDeadStones_TwoEyes(t *testing.T) {
 	}
 }
 
-func TestBensonDeadStones_OneEye_IsDead(t *testing.T) {
-	// Grupo con un solo ojo. Por Benson, está muerto.
-	//   . . . . .
-	//   . B B B .
-	//   . B . B .
-	//   . B B B .
-	//   . . . . .
+func TestBensonDeadStones_OneEye_NotDead_WithoutOpponent(t *testing.T) {
+	// Grupo con un solo ojo en espacio abierto. No es pass-alive,
+	// pero tampoco está atrapado por nadie: NO debe marcarse como muerto.
 	board, err := gamestate.NewGameBoard(9)
 	if err != nil {
 		t.Fatal(err)
@@ -262,13 +258,13 @@ func TestBensonDeadStones_OneEye_IsDead(t *testing.T) {
 
 	dead := BensonDeadStones(board)
 
-	if !dead[gamestate.Point{1, 1}] {
-		t.Error("group with only one eye should be dead by Benson")
+	if dead[gamestate.Point{1, 1}] {
+		t.Error("group in open space should NOT be dead even without pass-alive status")
 	}
 }
 
-func TestBensonDeadStones_SingleStone_IsDead(t *testing.T) {
-	// Una sola piedra aislada no es pass-alive (no tiene 2 ojos).
+func TestBensonDeadStones_SingleStone_NotDead(t *testing.T) {
+	// Piedra aislada en espacio abierto: NO debe marcarse como muerta.
 	board, err := gamestate.NewGameBoard(9)
 	if err != nil {
 		t.Fatal(err)
@@ -277,8 +273,27 @@ func TestBensonDeadStones_SingleStone_IsDead(t *testing.T) {
 
 	dead := BensonDeadStones(board)
 
-	if !dead[gamestate.Point{4, 4}] {
-		t.Error("single stone is not pass-alive by Benson")
+	if dead[gamestate.Point{4, 4}] {
+		t.Error("isolated stone in open space should NOT be dead")
+	}
+}
+
+func TestBensonDeadStones_TwoSeparateGroups_NotDead(t *testing.T) {
+	// Dos piedras separadas, sin amenaza mutua: ninguna debe estar muerta.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board.PlaceStone(gamestate.Point{2, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{6, 6}, gamestate.White, false)
+
+	dead := BensonDeadStones(board)
+
+	if dead[gamestate.Point{2, 2}] {
+		t.Error("black stone with open space should NOT be dead")
+	}
+	if dead[gamestate.Point{6, 6}] {
+		t.Error("white stone with open space should NOT be dead")
 	}
 }
 
