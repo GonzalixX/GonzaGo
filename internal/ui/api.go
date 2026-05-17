@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -30,6 +31,18 @@ type apiAuthResponse struct {
 	Token  string `json:"token"`
 }
 
+// readErrBody reads the response body as a plain-text error message.
+// Strips the "auth: " prefix the server adds. Falls back to the HTTP status.
+func readErrBody(resp *http.Response) error {
+	raw, _ := io.ReadAll(resp.Body)
+	text := strings.TrimSpace(string(raw))
+	text = strings.TrimPrefix(text, "auth: ")
+	if text == "" {
+		text = resp.Status
+	}
+	return fmt.Errorf("%s", text)
+}
+
 func apiLogin(baseURL, email, password string) (userID, name, token string, err error) {
 	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
 	resp, err := apiHTTP.Post(baseURL+"/api/auth/login", "application/json", bytes.NewReader(body))
@@ -38,7 +51,7 @@ func apiLogin(baseURL, email, password string) (userID, name, token string, err 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", "", fmt.Errorf("login failed (%s)", resp.Status)
+		return "", "", "", readErrBody(resp)
 	}
 	var r apiAuthResponse
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || r.Token == "" {
@@ -55,11 +68,37 @@ func apiRegister(baseURL, email, password, name string) (userID, token string, e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return "", "", fmt.Errorf("register failed (%s)", resp.Status)
+		return "", "", readErrBody(resp)
 	}
 	var r apiAuthResponse
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil || r.Token == "" {
 		return "", "", fmt.Errorf("invalid response from server")
 	}
 	return r.UserID, r.Token, nil
+}
+
+func apiForgotPassword(baseURL, email string) error {
+	body, _ := json.Marshal(map[string]string{"email": email})
+	resp, err := apiHTTP.Post(baseURL+"/api/auth/forgot-password", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return readErrBody(resp)
+	}
+	return nil
+}
+
+func apiResetPassword(baseURL, token, newPassword string) error {
+	body, _ := json.Marshal(map[string]string{"token": token, "new_password": newPassword})
+	resp, err := apiHTTP.Post(baseURL+"/api/auth/reset-password", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return readErrBody(resp)
+	}
+	return nil
 }
