@@ -31,7 +31,8 @@ var upgrader = websocket.Upgrader{
 type Client struct {
 	conn   *websocket.Conn
 	send   chan []byte
-	once   sync.Once
+	mu     sync.Mutex // guards closed and send writes
+	closed bool
 	userID string // set from JWT on connect; empty if auth disabled
 }
 
@@ -44,15 +45,26 @@ func (c *Client) writeJSON(v any) {
 	if err != nil {
 		return
 	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
 	select {
 	case c.send <- data:
 	default:
 		log.Printf("hub: send queue full, dropping message")
 	}
+	c.mu.Unlock()
 }
 
 func (c *Client) close() {
-	c.once.Do(func() { close(c.send) })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.closed = true
+		close(c.send)
+	}
 }
 
 func (c *Client) writePump() {

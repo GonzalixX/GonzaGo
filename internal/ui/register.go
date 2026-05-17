@@ -53,7 +53,7 @@ func (a *App) ShowRegister() {
 	})
 	registerBtn.Importance = widget.HighImportance
 
-	backBtn := widget.NewButton("< Back to Login", func() {
+	backBtn := widget.NewButton("Back to Login", func() {
 		a.ShowLogin()
 	})
 

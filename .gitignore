@@ -28,3 +28,4 @@ web/wasm_exec.js
 
 # Superpowers 
 docs/superpowers/
+.superpowers/
