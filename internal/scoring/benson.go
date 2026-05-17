@@ -3,11 +3,18 @@ package scoring
 import "github.com/gonzabobillo/gonzago/internal/gamestate"
 
 // BensonDeadStones returns all stones that are not unconditionally alive
-// according to Benson's algorithm. These should be treated as dead for scoring.
+// according to Benson's algorithm (1976). These should be treated as dead.
 //
-// A group is pass-alive (unconditionally alive) if it has ≥2 vital vacants.
-// A vital vacant is an empty point whose only stone-neighbors belong to that group.
-// Groups that are not pass-alive are considered dead.
+// A group X is pass-alive iff it has ≥2 X-vital regions, where a region R
+// (a maximal connected set of points that are either empty or contain stones
+// of opposing groups) is X-vital iff:
+//   1. Every stone bordering R belongs to X (R is X-enclosed), and
+//   2. Every empty point in R is adjacent to at least one stone of X.
+//
+// The algorithm iterates: any group without ≥2 vital regions is marked dead.
+// Once a group is marked dead, its stones become "empty" for region purposes,
+// possibly creating new vital regions for surviving groups (Benson's healthy
+// regions). We repeat until no group is removed.
 func BensonDeadStones(board *gamestate.GameBoard) map[gamestate.Point]bool {
 	groups := findGroups(board)
 
@@ -25,7 +32,6 @@ func BensonDeadStones(board *gamestate.GameBoard) map[gamestate.Point]bool {
 	}
 
 	// Iteratively remove groups that have < 2 vital regions.
-	// A group is unconditionally alive (pass-alive) iff it has ≥2 vital regions.
 	for {
 		changed := false
 		for i, g := range groups {
@@ -85,45 +91,95 @@ func findGroups(board *gamestate.GameBoard) []stoneGroup {
 	return groups
 }
 
-// vitalRegionCount counts how many vital regions group gi has.
-// A vital region is a maximal connected empty region that borders only group gi.
+// vitalRegionCount counts how many vital regions group gi has, per Benson's
+// definition. A region R (maximal connected set of points that are empty or
+// contain dead/opposing stones) is gi-vital iff:
+//  1. Every stone bordering R belongs to gi (R is gi-enclosed), AND
+//  2. Every empty point in R is adjacent to at least one stone of gi.
+//
+// Condition (2) is the critical one: it prevents the huge "outside" region
+// of an isolated stone from counting as vital. Real eyes (small enclosed
+// regions where every empty point touches the group) satisfy it; open space
+// does not.
 func vitalRegionCount(board *gamestate.GameBoard, gi int, g stoneGroup, alive []bool, groupOf map[gamestate.Point]int) int {
+	// A point belongs to a region (and BFS expands through it) if it is
+	// either empty or a stone of a group that is NOT gi. Stones of gi form
+	// the region's boundary; live opposing groups disqualify the region.
+	isRegionPoint := func(p gamestate.Point) bool {
+		if board.At(p) == gamestate.Empty {
+			return true
+		}
+		idx, ok := groupOf[p]
+		if !ok {
+			return false
+		}
+		// Stones of gi are the boundary; stones of other groups are
+		// candidates for being inside a vital region (would be killed).
+		return idx != gi
+	}
+
 	visited := make(map[gamestate.Point]bool)
 	count := 0
 
-	// Find all connected empty regions and count those that border only gi
 	board.ForEach(func(p gamestate.Point, c gamestate.Color) {
-		if c != gamestate.Empty || visited[p] {
+		if visited[p] || !isRegionPoint(p) {
 			return
 		}
 
-		// BFS to find the full empty region
+		// BFS the region.
 		queue := []gamestate.Point{p}
 		visited[p] = true
-		borderingGroups := make(map[int]bool)
+		var regionPoints []gamestate.Point
+		giEncloses := true
 
 		for len(queue) > 0 {
 			cur := queue[0]
 			queue = queue[1:]
+			regionPoints = append(regionPoints, cur)
 
 			for _, nb := range board.Neighbors(cur) {
-				if board.At(nb) == gamestate.Empty {
+				if isRegionPoint(nb) {
 					if !visited[nb] {
 						visited[nb] = true
 						queue = append(queue, nb)
 					}
 				} else {
-					// Found a stone; check which live group it belongs to
-					idx, ok := groupOf[nb]
-					if ok && alive[idx] {
-						borderingGroups[idx] = true
+					// nb is a stone of gi → boundary. Anything else
+					// would mean the region is not gi-enclosed, but by
+					// construction isRegionPoint already excluded gi.
+					// Sanity: if it's not gi, region is not enclosed.
+					if idx, ok := groupOf[nb]; !ok || idx != gi {
+						giEncloses = false
 					}
 				}
 			}
 		}
 
-		// If this region borders only group gi, count it as a vital region
-		if len(borderingGroups) == 1 && borderingGroups[gi] {
+		if !giEncloses {
+			return
+		}
+
+		// Check condition (2): every EMPTY point in the region must be
+		// adjacent to at least one stone of gi.
+		allEmptyTouchGi := true
+		for _, rp := range regionPoints {
+			if board.At(rp) != gamestate.Empty {
+				continue
+			}
+			touchesGi := false
+			for _, nb := range board.Neighbors(rp) {
+				if g.stones[nb] {
+					touchesGi = true
+					break
+				}
+			}
+			if !touchesGi {
+				allEmptyTouchGi = false
+				break
+			}
+		}
+
+		if allEmptyTouchGi {
 			count++
 		}
 	})

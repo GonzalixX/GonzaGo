@@ -212,35 +212,63 @@ func TestCalculateJapanese_Captures(t *testing.T) {
 }
 
 func TestBensonDeadStones_TwoEyes(t *testing.T) {
-	// Grupo negro con 2 ojos (regiones vitales claras).
-	// Estructura: [B B B]
-	//            [B . B]
-	//            [B B B]
-	// El . es un ojo, y hay otra región vital afuera.
+	// Grupo negro con 2 ojos verdaderos en (2,2) y (4,2).
+	//   . . . . . . . . .
+	//   . B B B B B . . .
+	//   . B . B . B . . .
+	//   . B B B B B . . .
+	//   . . . . . . . . .
 	board, err := gamestate.NewGameBoard(9)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Fila superior y=1
+	for x := 1; x <= 5; x++ {
+		board.PlaceStone(gamestate.Point{x, 1}, gamestate.Black, false)
+	}
+	// Fila intermedia y=2: paredes y separador
+	board.PlaceStone(gamestate.Point{1, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{3, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{5, 2}, gamestate.Black, false)
+	// Fila inferior y=3
+	for x := 1; x <= 5; x++ {
+		board.PlaceStone(gamestate.Point{x, 3}, gamestate.Black, false)
+	}
 
-	// Crear un grupo sólido 3x3 con un hueco
+	dead := BensonDeadStones(board)
+
+	if dead[gamestate.Point{1, 1}] {
+		t.Error("group with 2 real eyes should NOT be dead")
+	}
+}
+
+func TestBensonDeadStones_OneEye_IsDead(t *testing.T) {
+	// Grupo con un solo ojo. Por Benson, está muerto.
+	//   . . . . .
+	//   . B B B .
+	//   . B . B .
+	//   . B B B .
+	//   . . . . .
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for x := 1; x <= 3; x++ {
 		board.PlaceStone(gamestate.Point{x, 1}, gamestate.Black, false)
 		board.PlaceStone(gamestate.Point{x, 3}, gamestate.Black, false)
 	}
 	board.PlaceStone(gamestate.Point{1, 2}, gamestate.Black, false)
 	board.PlaceStone(gamestate.Point{3, 2}, gamestate.Black, false)
-	// (2,2) es el ojo interior
 
 	dead := BensonDeadStones(board)
 
-	// El grupo tiene 2 regiones vitales (interior + exterior) → no debería estar muerto
-	if dead[gamestate.Point{1, 1}] {
-		t.Error("group with 2 eyes should NOT be dead")
+	if !dead[gamestate.Point{1, 1}] {
+		t.Error("group with only one eye should be dead by Benson")
 	}
 }
 
 func TestBensonDeadStones_SingleStone_IsDead(t *testing.T) {
-	// Una sola piedra aislada tiene solo 1 región vital → debería estar muerta según Benson.
+	// Una sola piedra aislada no es pass-alive (no tiene 2 ojos).
 	board, err := gamestate.NewGameBoard(9)
 	if err != nil {
 		t.Fatal(err)
@@ -249,8 +277,38 @@ func TestBensonDeadStones_SingleStone_IsDead(t *testing.T) {
 
 	dead := BensonDeadStones(board)
 
-	// Benson es conservador: sin 2 ojos, la piedra está muerta
 	if !dead[gamestate.Point{4, 4}] {
-		t.Error("single stone without 2 eyes should be dead by Benson's definition")
+		t.Error("single stone is not pass-alive by Benson")
+	}
+}
+
+func TestBensonDeadStones_EnclosedDeadOpponent(t *testing.T) {
+	// Grupo negro con 2 ojos verdaderos y una blanca atrapada en una bolsa interior.
+	//   . . . . . . . . . .   y=0
+	//   . B B B B B B B B .   y=1
+	//   . B . B W . B . B .   y=2  W en (4,2) con liberty en (5,2)
+	//   . B B B B B B B B .   y=3
+	// Ojos verdaderos para el negro: (2,2) y (7,2). Región interior {(4,2)=W, (5,2)=vacío} es vital.
+	board, err := gamestate.NewGameBoard(13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x := 1; x <= 8; x++ {
+		board.PlaceStone(gamestate.Point{x, 1}, gamestate.Black, false)
+		board.PlaceStone(gamestate.Point{x, 3}, gamestate.Black, false)
+	}
+	board.PlaceStone(gamestate.Point{1, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{3, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{6, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{8, 2}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{4, 2}, gamestate.White, false)
+
+	dead := BensonDeadStones(board)
+
+	if dead[gamestate.Point{1, 1}] {
+		t.Error("black group with 2+ vital regions should NOT be dead")
+	}
+	if !dead[gamestate.Point{4, 2}] {
+		t.Error("white stone inside black's pass-alive vital region should be dead")
 	}
 }
