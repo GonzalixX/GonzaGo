@@ -22,15 +22,23 @@ func (a *App) ShowRegister() {
 	errorLbl := widget.NewLabel("")
 	errorLbl.Hide()
 
-	registerBtn := widget.NewButton("Create Account", func() {
+	spinner := widget.NewProgressBarInfinite()
+	spinner.Hide()
+
+	var registerBtn *widget.Button
+	registerBtn = widget.NewButton("Create Account", func() {
 		name := nameEntry.Text
 		email := emailEntry.Text
 		password := passwordEntry.Text
 		errorLbl.Hide()
+		registerBtn.Disable()
+		spinner.Show()
 		go func() {
 			base := apiBaseURL(a.ServerURL)
 			userID, token, err := apiRegister(base, email, password, name)
 			fyne.Do(func() {
+				spinner.Hide()
+				registerBtn.Enable()
 				if err != nil {
 					errorLbl.SetText(err.Error())
 					errorLbl.Show()
@@ -56,6 +64,7 @@ func (a *App) ShowRegister() {
 		emailEntry,
 		passwordEntry,
 		errorLbl,
+		spinner,
 		registerBtn,
 		widget.NewSeparator(),
 		backBtn,
