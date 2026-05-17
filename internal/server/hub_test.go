@@ -16,7 +16,6 @@ import (
 func newTestHub(t *testing.T) *httptest.Server {
 	t.Helper()
 	hub := server.NewHub(nil, false)
-	go hub.Run()
 	srv := httptest.NewServer(http.HandlerFunc(hub.ServeWS))
 	t.Cleanup(srv.Close)
 	return srv

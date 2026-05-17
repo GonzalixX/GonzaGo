@@ -121,8 +121,6 @@ func NewHub(database *db.DB, authEnabled bool) *Hub {
 	}
 }
 
-// Run is a no-op kept for API compatibility.
-func (h *Hub) Run() {}
 
 // ServeWS is the HTTP handler for /ws.
 // If auth is enabled, requires a valid Neon Auth session token in the ?token= query parameter.
