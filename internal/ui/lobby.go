@@ -87,6 +87,13 @@ func (a *App) ShowMenu() {
 		}()
 	})
 
+	logoutBtn := widget.NewButton("Logout", func() {
+		a.JWT = ""
+		a.UserID = ""
+		a.UserName = ""
+		a.ShowLogin()
+	})
+
 	userLbl := widget.NewLabelWithStyle(fmt.Sprintf("Logged in as: %s", a.UserName), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Server: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
@@ -105,6 +112,7 @@ func (a *App) ShowMenu() {
 		widget.NewSeparator(),
 		userLbl,
 		serverLbl,
+		logoutBtn,
 	))
 
 	a.setContent(content)
@@ -116,7 +124,7 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 	if err != nil {
 		return
 	}
-	screen := newGameScreen(a, g, gamestate.Empty, nil, nil, "", "")
+	screen := newGameScreen(a, g, gamestate.Empty, nil, nil, "", "", "")
 	a.setContent(screen.canvas())
 	screen.start()
 }
@@ -128,7 +136,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 
 	playerList := container.NewVBox()
 
-	backBtn := widget.NewButton("< Menu", func() {
+	backBtn := widget.NewButton("Menu", func() {
 		sc.Close()
 		a.ShowMenu()
 	})
@@ -204,7 +212,8 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 				if role == "white" {
 					myColor = gamestate.White
 				}
-				go a.doWebRTCHandshake(sc, myColor, myID, myName, boardSize, komi)
+				opponentName := msg.Name
+				go a.doWebRTCHandshake(sc, myColor, myID, myName, opponentName, boardSize, komi)
 				return // exit lobby loop
 
 			case "opponent_left":
@@ -222,7 +231,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 
 // doWebRTCHandshake orchestrates the WebRTC offer/answer/ICE exchange
 // via the signaling channel and launches the game screen when the DataChannel opens.
-func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, myID, myName string, boardSize int, komi float64) {
+func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, myID, myName, opponentName string, boardSize int, komi float64) {
 	peer, err := p2p.NewPeer(nil)
 	if err != nil {
 		fyne.Do(func() { a.ShowMenu() })
@@ -334,7 +343,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 
 		g, _ := gamestate.NewGame(cfg)
 		fyne.Do(func() {
-			screen := newGameScreen(a, g, myColor, peer, sc, myID, myName)
+			screen := newGameScreen(a, g, myColor, peer, sc, myID, myName, opponentName)
 			a.setContent(screen.canvas())
 			screen.start()
 		})
