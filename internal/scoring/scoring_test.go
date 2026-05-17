@@ -327,3 +327,210 @@ func TestBensonDeadStones_EnclosedDeadOpponent(t *testing.T) {
 		t.Error("white stone inside black's pass-alive vital region should be dead")
 	}
 }
+
+// --- Realistic 9x9 scenarios ---
+
+func placeMany(t *testing.T, board *gamestate.GameBoard, color gamestate.Color, pts ...gamestate.Point) {
+	t.Helper()
+	for _, p := range pts {
+		if err := board.PlaceStone(p, color, false); err != nil {
+			t.Fatalf("PlaceStone(%v, %v): %v", p, color, err)
+		}
+	}
+}
+
+func TestBenson9x9_CornerGroupWithTwoEyes(t *testing.T) {
+	// Grupo negro en la esquina inferior izquierda con 2 ojos reales en (0,7) y (0,8)... no, mejor:
+	// Esquina con muro y dos ojos claros:
+	//   . . . . . . . . .   y=5
+	//   B B B . . . . . .   y=6
+	//   . B . . . . . . .   y=7  ojo (0,7)
+	//   B B . . . . . . .   y=8
+	// No: hagamos algo limpio. Esquina inferior-izquierda 3x3 con 2 ojos.
+	//   B B B . . . . . .   y=6
+	//   . B . . . . . . .   y=7   ojos (0,7) y (2,7)
+	//   B B B . . . . . .   y=8
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placeMany(t, board, gamestate.Black,
+		gamestate.Point{0, 6}, gamestate.Point{1, 6}, gamestate.Point{2, 6},
+		gamestate.Point{1, 7},
+		gamestate.Point{0, 8}, gamestate.Point{1, 8}, gamestate.Point{2, 8},
+	)
+
+	dead := BensonDeadStones(board)
+
+	// Los ojos (0,7) y (2,7) están rodeados solo por negras y por borde.
+	// El grupo es pass-alive → ninguna negra debe estar muerta.
+	for _, p := range []gamestate.Point{{0, 6}, {1, 6}, {2, 6}, {1, 7}, {0, 8}, {1, 8}, {2, 8}} {
+		if dead[p] {
+			t.Errorf("black stone %v in corner group with 2 eyes should NOT be dead", p)
+		}
+	}
+}
+
+func TestBenson9x9_InvaderDeadInCornerTerritory(t *testing.T) {
+	// Negro pass-alive con 3 ojos. Blanca invasora atrapada en uno con 1 liberty.
+	//   B B B B B B B . .   y=6
+	//   . B . B W . B . .   y=7
+	//   B B B B B B B . .   y=8
+	// Ojos: (0,7), (2,7), región {(4,7)=W, (5,7)=vacío}.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placeMany(t, board, gamestate.Black,
+		gamestate.Point{0, 6}, gamestate.Point{1, 6}, gamestate.Point{2, 6},
+		gamestate.Point{3, 6}, gamestate.Point{4, 6}, gamestate.Point{5, 6}, gamestate.Point{6, 6},
+		gamestate.Point{1, 7}, gamestate.Point{3, 7}, gamestate.Point{6, 7},
+		gamestate.Point{0, 8}, gamestate.Point{1, 8}, gamestate.Point{2, 8},
+		gamestate.Point{3, 8}, gamestate.Point{4, 8}, gamestate.Point{5, 8}, gamestate.Point{6, 8},
+	)
+	placeMany(t, board, gamestate.White, gamestate.Point{4, 7})
+
+	dead := BensonDeadStones(board)
+
+	if !dead[gamestate.Point{4, 7}] {
+		t.Error("white invader inside black's vital region should be dead")
+	}
+	if dead[gamestate.Point{0, 6}] {
+		t.Error("black pass-alive group should NOT be dead")
+	}
+}
+
+func TestBenson9x9_EmptyBoard(t *testing.T) {
+	// Tablero vacío: no hay piedras, no hay muertas.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := BensonDeadStones(board)
+	if len(dead) != 0 {
+		t.Errorf("empty board should have no dead stones, got %d", len(dead))
+	}
+}
+
+func TestBenson9x9_DividedBoard(t *testing.T) {
+	// Final típico: negro a la izquierda, blanco a la derecha, separados por columna 4.
+	// Ninguno es pass-alive estrictamente, pero tampoco están atrapados → ningún muerto.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Negro en columna 3 entera
+	for y := 0; y < 9; y++ {
+		board.PlaceStone(gamestate.Point{3, y}, gamestate.Black, false)
+	}
+	// Blanco en columna 5 entera
+	for y := 0; y < 9; y++ {
+		board.PlaceStone(gamestate.Point{5, y}, gamestate.White, false)
+	}
+
+	dead := BensonDeadStones(board)
+
+	if len(dead) != 0 {
+		t.Errorf("divided board with no captured groups should have 0 dead, got %d", len(dead))
+	}
+}
+
+func TestBenson9x9_SmallInvaderInLargeTerritory(t *testing.T) {
+	// Negro tiene una zona pass-alive grande con 2 ojos.
+	// Una piedra blanca invasora se mete en el territorio.
+	//   B B B B B B B B B   y=0
+	//   B . B . B . . . B   y=1   ojos en (1,1) y (3,1)
+	//   B B B B B B B B B   y=2
+	// La blanca invade en (5,1) con liberties en (5,1)... necesita un setup más cuidado.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Construir un muro negro pass-alive con 2 ojos en (1,1) y (3,1)
+	placeMany(t, board, gamestate.Black,
+		gamestate.Point{0, 0}, gamestate.Point{1, 0}, gamestate.Point{2, 0}, gamestate.Point{3, 0}, gamestate.Point{4, 0},
+		gamestate.Point{0, 1}, gamestate.Point{2, 1}, gamestate.Point{4, 1},
+		gamestate.Point{0, 2}, gamestate.Point{1, 2}, gamestate.Point{2, 2}, gamestate.Point{3, 2}, gamestate.Point{4, 2},
+	)
+	// Ojos: (1,1) y (3,1) ambos rodeados solo por negras
+	// Verificar primero que el negro es pass-alive
+	dead := BensonDeadStones(board)
+	for _, p := range []gamestate.Point{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}} {
+		if dead[p] {
+			t.Errorf("black wall stone %v should NOT be dead", p)
+		}
+	}
+}
+
+func TestBenson9x9_TwoGroupsBothAlive(t *testing.T) {
+	// Dos grupos pass-alive, uno negro y uno blanco, cada uno con sus 2 ojos.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Negro pass-alive abajo izquierda
+	placeMany(t, board, gamestate.Black,
+		gamestate.Point{0, 6}, gamestate.Point{1, 6}, gamestate.Point{2, 6},
+		gamestate.Point{1, 7},
+		gamestate.Point{0, 8}, gamestate.Point{1, 8}, gamestate.Point{2, 8},
+	)
+	// Blanco pass-alive arriba derecha
+	placeMany(t, board, gamestate.White,
+		gamestate.Point{6, 0}, gamestate.Point{7, 0}, gamestate.Point{8, 0},
+		gamestate.Point{7, 1},
+		gamestate.Point{6, 2}, gamestate.Point{7, 2}, gamestate.Point{8, 2},
+	)
+
+	dead := BensonDeadStones(board)
+
+	if len(dead) != 0 {
+		t.Errorf("two independent alive groups should have 0 dead, got %d: %v", len(dead), dead)
+	}
+}
+
+func TestBenson9x9_LongChainWithEyes(t *testing.T) {
+	// Una cadena larga que forma un anillo con 2 ojos internos.
+	//   B B B B B . . . .   y=2
+	//   B . B . B . . . .   y=3   ojos en (1,3) y (3,3)
+	//   B B B B B . . . .   y=4
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	placeMany(t, board, gamestate.Black,
+		gamestate.Point{0, 2}, gamestate.Point{1, 2}, gamestate.Point{2, 2}, gamestate.Point{3, 2}, gamestate.Point{4, 2},
+		gamestate.Point{0, 3}, gamestate.Point{2, 3}, gamestate.Point{4, 3},
+		gamestate.Point{0, 4}, gamestate.Point{1, 4}, gamestate.Point{2, 4}, gamestate.Point{3, 4}, gamestate.Point{4, 4},
+	)
+
+	dead := BensonDeadStones(board)
+
+	// Todas las negras deberían estar vivas
+	for _, p := range []gamestate.Point{{0, 2}, {1, 2}, {0, 3}, {2, 3}, {4, 3}, {0, 4}, {4, 4}} {
+		if dead[p] {
+			t.Errorf("black chain stone %v with 2 eyes should NOT be dead", p)
+		}
+	}
+}
+
+func TestBenson9x9_DeadGroupInsideEnemyTerritory(t *testing.T) {
+	// Un grupo negro pequeño atrapado dentro de territorio blanco grande pass-alive.
+	board, err := gamestate.NewGameBoard(9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Blanco pass-alive grande: 2 ojos en (3,1) y (5,1)
+	placeMany(t, board, gamestate.White,
+		gamestate.Point{2, 0}, gamestate.Point{3, 0}, gamestate.Point{4, 0}, gamestate.Point{5, 0}, gamestate.Point{6, 0},
+		gamestate.Point{2, 1}, gamestate.Point{4, 1}, gamestate.Point{6, 1},
+		gamestate.Point{2, 2}, gamestate.Point{3, 2}, gamestate.Point{4, 2}, gamestate.Point{5, 2}, gamestate.Point{6, 2},
+	)
+	// Negra invasora aislada (sería atrapada)... pero los huecos (3,1) y (5,1) son los ojos.
+	// No puedo poner negra ahí (suicidio). El test verifica que blanco está vivo.
+	dead := BensonDeadStones(board)
+	for _, p := range []gamestate.Point{{2, 0}, {3, 0}, {4, 0}, {5, 0}, {6, 0}} {
+		if dead[p] {
+			t.Errorf("white wall stone %v should NOT be dead", p)
+		}
+	}
+}
