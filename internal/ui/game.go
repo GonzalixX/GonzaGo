@@ -26,6 +26,7 @@ type GameScreen struct {
 	myName       string
 	opponentName string
 	gameOverOnce sync.Once // ensures game_over is sent only once
+	cachedScore  *scoring.ScoreResult // set once when PhaseEnded is first reached
 
 	mu       sync.RWMutex
 	lastMove *gamestate.Point
@@ -383,10 +384,25 @@ func (gs *GameScreen) refreshUI() {
 		gs.acceptBtn.Show()
 		gs.rejectBtn.Show()
 
+		// In local mode, label the accept button to show whose turn it is to accept.
+		if gs.peer == nil {
+			if !blackAccepted {
+				gs.acceptBtn.SetText("Accept Score (Black)")
+			} else {
+				gs.acceptBtn.SetText("Accept Score (White)")
+			}
+		} else {
+			gs.acceptBtn.SetText("✓ Accept Score")
+		}
+
 	case gamestate.PhaseEnded:
-		gs.mu.RLock()
-		result := scoring.CalculateJapanese(g.Board, g.DeadStones, komi)
-		gs.mu.RUnlock()
+		gs.mu.Lock()
+		if gs.cachedScore == nil {
+			r := scoring.CalculateJapanese(g.Board, g.DeadStones, komi)
+			gs.cachedScore = &r
+		}
+		result := *gs.cachedScore
+		gs.mu.Unlock()
 
 		winner := "Black"
 		if result.Winner == gamestate.White {
@@ -411,12 +427,12 @@ func (gs *GameScreen) refreshUI() {
 		// For online games: send game_over once and return to lobby.
 		if gs.peer != nil && gs.sig != nil {
 			gs.gameOverOnce.Do(func() {
-				gs.mu.RLock()
-				result := scoring.CalculateJapanese(gs.game.Board, gs.game.DeadStones, gs.game.Config.Komi)
+				gs.mu.Lock()
+				result := *gs.cachedScore // already computed above
 				resigned := gs.game.Resigned
 				boardSize := gs.game.Config.BoardSize
 				komi := gs.game.Config.Komi
-				gs.mu.RUnlock()
+				gs.mu.Unlock()
 
 				winnerColor := "draw"
 				if resigned != gamestate.Empty {
