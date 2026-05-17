@@ -335,7 +335,15 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 			})
 		} else {
 			// White waits for game config from Black.
-			msg := <-peer.Recv()
+			msg, ok := <-peer.Recv()
+			if !ok {
+				// DataChannel closed before config arrived.
+				fyne.Do(func() {
+					dialog.ShowError(fmt.Errorf("connection lost before game config received"), a.win)
+					a.ShowMenu()
+				})
+				return
+			}
 			if msg.Type == p2p.MsgGameConfig && msg.BoardSize > 0 {
 				cfg.BoardSize = msg.BoardSize
 				cfg.Komi = msg.Komi
