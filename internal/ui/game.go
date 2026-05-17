@@ -359,7 +359,7 @@ func (gs *GameScreen) refreshUI() {
 		tmap := scoring.TerritoryMap(g.Board, g.DeadStones)
 		gs.mu.RUnlock()
 
-		gs.scoreLbl.SetText(fmt.Sprintf("Negro: %.1f  Blanco: %.1f", result.BlackScore, result.WhiteScore))
+		gs.scoreLbl.SetText(fmt.Sprintf("Black: %.1f  White: %.1f", result.BlackScore, result.WhiteScore))
 		gs.board.TerritoryMap = func(x, y int) int {
 			return int(tmap[gamestate.Point{X: x, Y: y}])
 		}

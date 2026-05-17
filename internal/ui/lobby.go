@@ -53,50 +53,41 @@ func (a *App) ShowMenu() {
 	onlineBtn := widget.NewButton("Play Online", func() {
 		size := boardSize()
 		komi := parseKomi(komiEntry.Text)
-
-		nameEntry := widget.NewEntry()
-		nameEntry.SetPlaceHolder("Your name")
-		dialog.ShowForm("Name", "Connect", "Cancel",
-			[]*widget.FormItem{widget.NewFormItem("Name", nameEntry)},
-			func(ok bool) {
-				if !ok || nameEntry.Text == "" {
+		name := a.UserName
+		go func() {
+			wsURL := a.ServerURL
+			if a.JWT != "" {
+				wsURL += "?token=" + a.JWT
+			}
+			sc, err := signaling.Connect(wsURL)
+			if err != nil {
+				fyne.Do(func() {
+					dialog.ShowError(err, a.win)
+				})
+				return
+			}
+			sc.Send(signaling.Message{Type: "register", Name: name})
+			// Wait for welcome
+			for msg := range sc.Recv() {
+				if msg.Type == "welcome" {
+					myID := msg.PlayerID
+					fyne.Do(func() {
+						a.ShowLobby(sc, myID, name, size, komi, msg.Players)
+					})
 					return
 				}
-				name := nameEntry.Text
-				go func() {
-					wsURL := a.ServerURL
-					if a.JWT != "" {
-						wsURL += "?token=" + a.JWT
-					}
-					sc, err := signaling.Connect(wsURL)
-					if err != nil {
-						fyne.Do(func() {
-							dialog.ShowError(err, a.win)
-						})
-						return
-					}
-					sc.Send(signaling.Message{Type: "register", Name: name})
-					// Wait for welcome
-					for msg := range sc.Recv() {
-						if msg.Type == "welcome" {
-							myID := msg.PlayerID
-							fyne.Do(func() {
-								a.ShowLobby(sc, myID, name, size, komi, msg.Players)
-							})
-							return
-						}
-						if msg.Type == "error" {
-							sc.Close()
-							fyne.Do(func() {
-								dialog.ShowError(fmt.Errorf("server error: %s", msg.ErrorText), a.win)
-							})
-							return
-						}
-					}
-				}()
-			}, a.win)
+				if msg.Type == "error" {
+					sc.Close()
+					fyne.Do(func() {
+						dialog.ShowError(fmt.Errorf("server error: %s", msg.ErrorText), a.win)
+					})
+					return
+				}
+			}
+		}()
 	})
 
+	userLbl := widget.NewLabelWithStyle(fmt.Sprintf("Logged in as: %s", a.UserName), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 	serverLbl := widget.NewLabelWithStyle(fmt.Sprintf("Server: %s", a.ServerURL), fyne.TextAlignCenter, fyne.TextStyle{Italic: true})
 
 	configRow := container.NewHBox(
@@ -112,6 +103,7 @@ func (a *App) ShowMenu() {
 		localBtn,
 		onlineBtn,
 		widget.NewSeparator(),
+		userLbl,
 		serverLbl,
 	))
 
@@ -190,8 +182,8 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 				cName := msg.Name
 				fyne.Do(func() {
 					dialog.ShowConfirm(
-						"Reto recibido",
-						cName+" te reta. ¿Aceptar?",
+						"Challenge received",
+						cName+" challenges you. Accept?",
 						func(accept bool) {
 							sc.Send(signaling.Message{
 								Type:         "challenge_response",
@@ -315,7 +307,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 		case <-sc.Done():
 			peer.Close()
 			fyne.Do(func() {
-				dialog.ShowError(fmt.Errorf("conexión perdida antes de iniciar la partida"), a.win)
+				dialog.ShowError(fmt.Errorf("connection lost before game started"), a.win)
 				a.ShowMenu()
 			})
 			return
