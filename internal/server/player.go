@@ -59,6 +59,17 @@ func (s *playerStore) getByClient(c *Client) *Player {
 	return s.byClient[c]
 }
 
+// partnerID returns the PartnerID of the player with the given id, under lock.
+// Returns "" if the player does not exist or has no partner.
+func (s *playerStore) partnerID(id string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if p, ok := s.players[id]; ok {
+		return p.PartnerID
+	}
+	return ""
+}
+
 func (s *playerStore) remove(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

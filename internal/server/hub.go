@@ -318,8 +318,10 @@ func (h *Hub) handleDisconnect(c *Client) {
 	}
 	h.challengeMu.Unlock()
 
-	if p.PartnerID != "" {
-		if partner := h.players.get(p.PartnerID); partner != nil {
+	// Read PartnerID under lock before unpair clears it.
+	partnerID := h.players.partnerID(p.ID)
+	if partnerID != "" {
+		if partner := h.players.get(partnerID); partner != nil {
 			h.players.unpair(p.ID)
 			partner.Client.writeJSON(SignalMessage{Type: "opponent_left"})
 		}
