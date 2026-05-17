@@ -16,39 +16,42 @@ import (
 
 // GameScreen manages one full game (local or P2P).
 type GameScreen struct {
-	app     *App
-	game    *gamestate.Game
-	myColor gamestate.Color // Empty = local two-player
-	peer    *p2p.Peer       // nil = local
-
+	app          *App
+	game         *gamestate.Game
+	myColor      gamestate.Color // Empty = local two-player
+	peer         *p2p.Peer       // nil = local
 	sig          *signaling.Client // nil for local games
 	myID         string
 	myName       string
+	opponentName string
 	gameOverOnce sync.Once // ensures game_over is sent only once
 
 	mu       sync.RWMutex
 	lastMove *gamestate.Point
 
-	board      *BoardWidget
-	statusLbl  *widget.Label
-	captureLbl *widget.Label
-	phaseLbl   *widget.Label
-	scoreLbl   *widget.Label
-	passBtn    *widget.Button
-	resignBtn  *widget.Button
-	acceptBtn  *widget.Button
-	rejectBtn  *widget.Button
+	board       *BoardWidget
+	opponentLbl *widget.Label
+	myLbl       *widget.Label
+	captureLbl  *widget.Label
+	komiLbl     *widget.Label
+	phaseLbl    *widget.Label
+	scoreLbl    *widget.Label
+	passBtn     *widget.Button
+	resignBtn   *widget.Button
+	acceptBtn   *widget.Button
+	rejectBtn   *widget.Button
 }
 
-func newGameScreen(app *App, g *gamestate.Game, myColor gamestate.Color, peer *p2p.Peer, sig *signaling.Client, myID, myName string) *GameScreen {
+func newGameScreen(app *App, g *gamestate.Game, myColor gamestate.Color, peer *p2p.Peer, sig *signaling.Client, myID, myName, opponentName string) *GameScreen {
 	gs := &GameScreen{
-		app:     app,
-		game:    g,
-		myColor: myColor,
-		peer:    peer,
-		sig:     sig,
-		myID:    myID,
-		myName:  myName,
+		app:          app,
+		game:         g,
+		myColor:      myColor,
+		peer:         peer,
+		sig:          sig,
+		myID:         myID,
+		myName:       myName,
+		opponentName: opponentName,
 	}
 	gs.buildWidgets()
 	return gs
@@ -70,8 +73,10 @@ func (gs *GameScreen) buildWidgets() {
 	}
 	gs.board.OnTap = gs.handleBoardTap
 
-	gs.statusLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+	gs.opponentLbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	gs.myLbl = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	gs.captureLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{})
+	gs.komiLbl = widget.NewLabelWithStyle(fmt.Sprintf("Komi: %.1f", gs.game.Config.Komi), fyne.TextAlignCenter, fyne.TextStyle{})
 	gs.phaseLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{})
 	gs.scoreLbl = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 
@@ -86,7 +91,7 @@ func (gs *GameScreen) buildWidgets() {
 
 // canvas builds and returns the complete fyne layout for this screen.
 func (gs *GameScreen) canvas() fyne.CanvasObject {
-	backBtn := widget.NewButton("< Menu", func() {
+	backBtn := widget.NewButton("Menu", func() {
 		if gs.peer != nil {
 			gs.peer.Close()
 		}
@@ -97,21 +102,22 @@ func (gs *GameScreen) canvas() fyne.CanvasObject {
 	})
 
 	sidebar := container.NewVBox(
-		gs.statusLbl,
-		widget.NewSeparator(),
 		gs.captureLbl,
 		widget.NewSeparator(),
-		gs.phaseLbl,
-		gs.scoreLbl,
-		gs.acceptBtn,
-		gs.rejectBtn,
+		gs.komiLbl,
 		widget.NewSeparator(),
 		gs.passBtn,
 		gs.resignBtn,
+		gs.acceptBtn,
+		gs.rejectBtn,
+		gs.phaseLbl,
+		gs.scoreLbl,
 	)
 
 	layout := container.NewBorder(
-		container.NewHBox(backBtn), nil, nil,
+		container.NewVBox(container.NewHBox(backBtn), gs.opponentLbl),
+		gs.myLbl,
+		nil,
 		container.NewPadded(container.NewVBox(sidebar)),
 		container.NewPadded(gs.board),
 	)
@@ -305,28 +311,35 @@ func (gs *GameScreen) refreshUI() {
 	komi := g.Config.Komi
 	gs.mu.RUnlock()
 
-	// Status.
-	var status string
-	switch phase {
-	case gamestate.PhasePlaying:
-		turn := "Black"
-		if toMove == gamestate.White {
-			turn = "White"
+	// Player name labels.
+	if gs.peer != nil {
+		// Online game: opponent above, me below.
+		myColorStr := "Black"
+		opponentColor := "White"
+		if gs.myColor == gamestate.White {
+			myColorStr = "White"
+			opponentColor = "Black"
 		}
-		status = "Turn: " + turn
-		if gs.peer != nil {
-			mine := "Black"
-			if gs.myColor == gamestate.White {
-				mine = "White"
+		gs.opponentLbl.SetText(fmt.Sprintf("%s (%s)", gs.opponentName, opponentColor))
+		myText := fmt.Sprintf("%s (%s)", gs.myName, myColorStr)
+		if phase == gamestate.PhasePlaying && toMove == gs.myColor {
+			myText += "   ● Your turn"
+		}
+		gs.myLbl.SetText(myText)
+	} else {
+		// Local game: Black above, White below, turn indicator on active player.
+		blackText := "Black"
+		whiteText := "White"
+		if phase == gamestate.PhasePlaying {
+			if toMove == gamestate.Black {
+				blackText += "   ● Your turn"
+			} else {
+				whiteText += "   ● Your turn"
 			}
-			status += "\n(You are " + mine + ")"
 		}
-	case gamestate.PhaseScoring:
-		status = "Scoring phase"
-	case gamestate.PhaseEnded:
-		status = "Game over"
+		gs.opponentLbl.SetText(blackText)
+		gs.myLbl.SetText(whiteText)
 	}
-	gs.statusLbl.SetText(status)
 
 	gs.captureLbl.SetText(fmt.Sprintf("Captures\nBlack: %d   White: %d", blackCap, whiteCap))
 

@@ -254,8 +254,8 @@ func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
 		return
 	}
 	h.players.pair(challenger.ID, challenged.ID)
-	challenger.Client.writeJSON(SignalMessage{Type: "game_start", Role: "black"})
-	challenged.Client.writeJSON(SignalMessage{Type: "game_start", Role: "white"})
+	challenger.Client.writeJSON(SignalMessage{Type: "game_start", Role: "black", Name: challenged.Name})
+	challenged.Client.writeJSON(SignalMessage{Type: "game_start", Role: "white", Name: challenger.Name})
 	h.broadcastLobbyUpdate("")
 }
 
