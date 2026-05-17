@@ -20,16 +20,16 @@ const (
 )
 
 var (
-	colBg          = color.RGBA{220, 180, 90, 255}
-	colGrid        = color.RGBA{60, 35, 10, 255}
-	colBlackStone  = color.RGBA{20, 20, 20, 255}
-	colWhiteStone  = color.RGBA{245, 245, 240, 255}
-	colWhiteEdge   = color.RGBA{120, 120, 120, 255}
-	colDeadMark    = color.RGBA{220, 30, 30, 255}
-	colLastBlack   = color.RGBA{255, 255, 255, 200}
-	colLastWhite   = color.RGBA{0, 0, 0, 200}
-	colTerBlack    = color.RGBA{0, 0, 0, 160}
-	colTerWhite    = color.RGBA{255, 255, 255, 160}
+	colBg         = color.RGBA{46, 31, 66, 255}   // #2e1f42 — lighter purple (black stones visible)
+	colGrid       = color.RGBA{255, 60, 180, 82}   // magenta grid ~32% opacity
+	colHoshi      = color.RGBA{255, 60, 180, 140}  // magenta hoshi dots
+	colBlackStone = color.RGBA{15, 10, 22, 255}    // very dark purple-black
+	colWhiteStone = color.RGBA{240, 232, 255, 255} // lavender-white #f0e8ff
+	colWhiteEdge  = color.RGBA{160, 140, 190, 255} // lavender edge
+	colDeadMark   = color.RGBA{255, 60, 180, 255}  // neon magenta X
+	colLastMove   = color.RGBA{255, 60, 180, 230}  // neon magenta dot (both colors)
+	colTerBlack   = color.RGBA{10, 5, 20, 166}     // dark territory dot
+	colTerWhite   = color.RGBA{240, 232, 255, 115} // light territory dot
 )
 
 // BoardWidget is a custom fyne widget that draws a Go board.
@@ -125,7 +125,7 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 	for _, p := range hoshiPoints(b.BoardSize) {
 		cx := offX + int(margin+float32(p[0])*step)
 		cy := offY + int(margin+float32(p[1])*step)
-		fillCircle(img, cx, cy, hr, colGrid)
+		fillCircle(img, cx, cy, hr, colHoshi)
 	}
 
 	stoneR := int(step*0.46) + 1
@@ -163,11 +163,11 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 				switch c {
 				case gamestate.Black:
 					fillCircle(img, cx, cy, stoneR, colBlackStone)
-					// Subtle highlight.
-					fillCircle(img, cx-stoneR/4, cy-stoneR/4, stoneR/5, color.RGBA{90, 90, 90, 120})
+					fillCircle(img, cx-stoneR/4, cy-stoneR/4, stoneR/4, color.RGBA{80, 60, 110, 150})
 				case gamestate.White:
 					fillCircle(img, cx, cy, stoneR, colWhiteStone)
 					drawCircleOutline(img, cx, cy, stoneR, colWhiteEdge)
+					fillCircle(img, cx-stoneR/4, cy-stoneR/4, stoneR/4, color.RGBA{255, 255, 255, 160})
 				}
 				if b.IsDead != nil && b.IsDead(x, y) {
 					drawX(img, cx, cy, stoneR/2, colDeadMark)
@@ -176,20 +176,24 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 		}
 	}
 
-	// Last-move indicator dot.
+	// Last-move indicator dot — neon magenta glow regardless of stone color.
 	if b.LastMove != nil && b.GetColor != nil {
 		cx := offX + int(margin+float32(b.LastMove.X)*step)
 		cy := offY + int(margin+float32(b.LastMove.Y)*step)
 		dotR := stoneR / 4
-		switch b.GetColor(b.LastMove.X, b.LastMove.Y) {
-		case gamestate.Black:
-			fillCircle(img, cx, cy, dotR, colLastBlack)
-		case gamestate.White:
-			fillCircle(img, cx, cy, dotR, colLastWhite)
-		}
+		drawGlowDot(img, cx, cy, dotR, colLastMove)
 	}
 
 	return img
+}
+
+// drawGlowDot draws a neon glow dot by layering concentric circles at decreasing opacity.
+func drawGlowDot(img *image.RGBA, cx, cy, r int, col color.RGBA) {
+	for i := 4; i >= 1; i-- {
+		gc := color.RGBA{col.R, col.G, col.B, col.A / uint8(i*2)}
+		fillCircle(img, cx, cy, r+i*2, gc)
+	}
+	fillCircle(img, cx, cy, r, col)
 }
 
 func hoshiPoints(size int) [][2]int {
