@@ -67,7 +67,7 @@ Live at: **https://gonzago.onrender.com**
 - `cmd/client` + `//go:build js` → WebAssembly binary served from the server
 
 **Server (`cmd/server`) has three roles:**
-1. **Static file host** — serves `gonzago.wasm`, `wasm_exec.js`, `index.html` from `WEB_DIR` (default `./web`; Docker: `/var/www/gonzago`)
+1. **Static file host** — serves `gonzago.wasm`, `wasm_exec.js`, `index.html` from `WEB_DIR` (default `./web`)
 2. **WebRTC signaling** — relays SDP offers/answers and ICE candidates at `/ws` so players can establish P2P connections
 3. **REST API** — auth (`/api/auth/register`, `/api/auth/login`) and stats (`/api/stats`)
 
@@ -185,13 +185,12 @@ go run ./cmd/client
 
 The server and web client are deployed together at **https://gonzago.onrender.com** via Render's free web service tier.
 
-The Dockerfile builds both in a single multi-stage build:
-1. `go build ./cmd/server` → server binary
-2. `GOOS=js GOARCH=wasm go build ./cmd/client` → `gonzago.wasm`
-3. Copies `wasm_exec.js` from `$(go env GOROOT)/lib/wasm/`
-4. Final Alpine image: server binary + web files at `/var/www/gonzago/`
+**render.yaml** defines the service (free tier, native Go runtime). The build command compiles both targets in one step:
+1. `GOOS=js GOARCH=wasm go build ./cmd/client` → `web/gonzago.wasm`
+2. `cp $(go env GOROOT)/lib/wasm/wasm_exec.js web/`
+3. `go build -tags netgo ./cmd/server` → `app` binary
 
-**render.yaml** defines the service (free tier, Docker runtime, env vars: `DATABASE_URL`, `STACK_PROJECT_ID`, `STACK_SECRET_KEY`, `STACK_AUTH_API_URL`).
+The server starts with `./app` and serves static files from `./web` (default `WEB_DIR`).
 
 Render free tier spins down after inactivity. UptimeRobot (free) pings `/health` every 5 minutes to prevent spin-down.
 

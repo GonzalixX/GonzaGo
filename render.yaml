@@ -1,12 +1,15 @@
 services:
   - type: web
     name: gonzago
-    runtime: docker
+    runtime: go
     plan: free
+    buildCommand: >-
+      GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o web/gonzago.wasm ./cmd/client &&
+      cp $(go env GOROOT)/lib/wasm/wasm_exec.js web/ &&
+      go build -tags netgo -ldflags="-s -w" -o app ./cmd/server
+    startCommand: ./app
     envVars:
       - key: DATABASE_URL
         sync: false
       - key: NEON_AUTH_URL
         sync: false
-      - key: WEB_DIR
-        value: /var/www/gonzago
