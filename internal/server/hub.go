@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gonzabobillo/gonzago/internal/db"
+	"github.com/gonzabobillo/gonzago/internal/wire"
 	"github.com/gorilla/websocket"
 )
 
@@ -24,26 +25,6 @@ var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	CheckOrigin:     func(r *http.Request) bool { return true },
-}
-
-// SignalMessage is the envelope exchanged between clients and the hub.
-type SignalMessage struct {
-	Type         string          `json:"type"`
-	PlayerID     string          `json:"player_id,omitempty"`
-	Name         string          `json:"name,omitempty"`
-	TargetID     string          `json:"target_id,omitempty"`
-	ChallengerID string          `json:"challenger_id,omitempty"`
-	Accept       bool            `json:"accept,omitempty"`
-	Role         string          `json:"role,omitempty"`
-	Players      []PlayerInfo    `json:"players,omitempty"`
-	Payload      json.RawMessage `json:"payload,omitempty"`
-	ErrorText    string          `json:"error,omitempty"`
-	// Game result fields — sent by client in game_over, used by server to save to DB.
-	WinnerColor string  `json:"winner_color,omitempty"`
-	BlackScore  float64 `json:"black_score,omitempty"`
-	WhiteScore  float64 `json:"white_score,omitempty"`
-	BoardSize   int     `json:"board_size,omitempty"`
-	Komi        float64 `json:"komi,omitempty"`
 }
 
 // Client wraps a single WebSocket connection.
@@ -169,7 +150,7 @@ func (h *Hub) readPump(c *Client) {
 		if err != nil {
 			break
 		}
-		var msg SignalMessage
+		var msg wire.Message
 		if err := json.Unmarshal(data, &msg); err != nil {
 			continue
 		}
@@ -198,18 +179,18 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-func (h *Hub) handleRegister(c *Client, msg SignalMessage) {
+func (h *Hub) handleRegister(c *Client, msg wire.Message) {
 	if h.players.getByClient(c) != nil {
 		return
 	}
 	id := newID()
 	p := &Player{ID: id, Name: msg.Name, Status: StatusWaiting, Client: c, UserID: c.userID}
 	h.players.add(p)
-	c.writeJSON(SignalMessage{Type: "welcome", PlayerID: id, Players: h.players.list()})
+	c.writeJSON(wire.Message{Type: "welcome", PlayerID: id, Players: h.players.list()})
 	h.broadcastLobbyUpdate(id)
 }
 
-func (h *Hub) handleChallenge(c *Client, msg SignalMessage) {
+func (h *Hub) handleChallenge(c *Client, msg wire.Message) {
 	challenger := h.players.getByClient(c)
 	if challenger == nil {
 		return
@@ -218,17 +199,17 @@ func (h *Hub) handleChallenge(c *Client, msg SignalMessage) {
 	target := h.players.get(msg.TargetID)
 	if target == nil || target.Status != StatusWaiting {
 		h.challengeMu.Unlock()
-		c.writeJSON(SignalMessage{Type: "error", ErrorText: "jugador no disponible"})
+		c.writeJSON(wire.Message{Type: "error", ErrorText: "jugador no disponible"})
 		return
 	}
 	h.challenges[challenger.ID] = target.ID
 	h.challengeMu.Unlock()
-	target.Client.writeJSON(SignalMessage{
+	target.Client.writeJSON(wire.Message{
 		Type: "challenge_received", ChallengerID: challenger.ID, Name: challenger.Name,
 	})
 }
 
-func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
+func (h *Hub) handleChallengeResponse(c *Client, msg wire.Message) {
 	challenged := h.players.getByClient(c)
 	if challenged == nil {
 		return
@@ -248,16 +229,16 @@ func (h *Hub) handleChallengeResponse(c *Client, msg SignalMessage) {
 	}
 
 	if !msg.Accept {
-		challenger.Client.writeJSON(SignalMessage{Type: "challenge_rejected", Name: challenged.Name})
+		challenger.Client.writeJSON(wire.Message{Type: "challenge_rejected", Name: challenged.Name})
 		return
 	}
 	h.players.pair(challenger.ID, challenged.ID)
-	challenger.Client.writeJSON(SignalMessage{Type: "game_start", Role: "black", Name: challenged.Name})
-	challenged.Client.writeJSON(SignalMessage{Type: "game_start", Role: "white", Name: challenger.Name})
+	challenger.Client.writeJSON(wire.Message{Type: "game_start", Role: "black", Name: challenged.Name})
+	challenged.Client.writeJSON(wire.Message{Type: "game_start", Role: "white", Name: challenger.Name})
 	h.broadcastLobbyUpdate("")
 }
 
-func (h *Hub) handleGameOver(c *Client, msg SignalMessage) {
+func (h *Hub) handleGameOver(c *Client, msg wire.Message) {
 	p := h.players.getByClient(c)
 	if p == nil {
 		return
@@ -292,7 +273,7 @@ func (h *Hub) handleGameOver(c *Client, msg SignalMessage) {
 	h.broadcastLobbyUpdate("")
 }
 
-func (h *Hub) handleRelay(c *Client, msg SignalMessage) {
+func (h *Hub) handleRelay(c *Client, msg wire.Message) {
 	sender := h.players.getByClient(c)
 	if sender == nil || sender.PartnerID == "" {
 		return
@@ -323,7 +304,7 @@ func (h *Hub) handleDisconnect(c *Client) {
 	if partnerID != "" {
 		if partner := h.players.get(partnerID); partner != nil {
 			h.players.unpair(p.ID)
-			partner.Client.writeJSON(SignalMessage{Type: "opponent_left"})
+			partner.Client.writeJSON(wire.Message{Type: "opponent_left"})
 		}
 	}
 	h.players.remove(p.ID)
@@ -332,7 +313,7 @@ func (h *Hub) handleDisconnect(c *Client) {
 
 func (h *Hub) broadcastLobbyUpdate(excludeID string) {
 	infos, players := h.players.snapshot()
-	msg := SignalMessage{Type: "lobby_update", Players: infos}
+	msg := wire.Message{Type: "lobby_update", Players: infos}
 	for _, p := range players {
 		if p.ID != excludeID {
 			p.Client.writeJSON(msg)

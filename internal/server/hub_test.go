@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gonzabobillo/gonzago/internal/server"
+	"github.com/gonzabobillo/gonzago/internal/wire"
 	"github.com/gorilla/websocket"
 )
 
@@ -32,21 +33,21 @@ func dialWS(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	return conn
 }
 
-func readMsg(t *testing.T, conn *websocket.Conn) server.SignalMessage {
+func readMsg(t *testing.T, conn *websocket.Conn) wire.Message {
 	t.Helper()
 	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	_, data, err := conn.ReadMessage()
 	if err != nil {
 		t.Fatalf("ReadMessage: %v", err)
 	}
-	var m server.SignalMessage
+	var m wire.Message
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 	return m
 }
 
-func sendMsg(t *testing.T, conn *websocket.Conn, m server.SignalMessage) {
+func sendMsg(t *testing.T, conn *websocket.Conn, m wire.Message) {
 	t.Helper()
 	if err := conn.WriteJSON(m); err != nil {
 		t.Fatalf("WriteJSON: %v", err)
@@ -54,7 +55,7 @@ func sendMsg(t *testing.T, conn *websocket.Conn, m server.SignalMessage) {
 }
 
 // recvType drains messages until one with the matching type arrives.
-func recvType(t *testing.T, conn *websocket.Conn, msgType string) server.SignalMessage {
+func recvType(t *testing.T, conn *websocket.Conn, msgType string) wire.Message {
 	t.Helper()
 	for {
 		msg := readMsg(t, conn)
@@ -71,18 +72,18 @@ func setupPairedGame(t *testing.T, srv *httptest.Server) (*websocket.Conn, strin
 	connA := dialWS(t, srv)
 	connB := dialWS(t, srv)
 
-	sendMsg(t, connA, server.SignalMessage{Type: "register", Name: "Alice"})
+	sendMsg(t, connA, wire.Message{Type: "register", Name: "Alice"})
 	welcomeA := recvType(t, connA, "welcome")
 	aliceID := welcomeA.PlayerID
 
-	sendMsg(t, connB, server.SignalMessage{Type: "register", Name: "Bob"})
+	sendMsg(t, connB, wire.Message{Type: "register", Name: "Bob"})
 	welcomeB := recvType(t, connB, "welcome")
 	bobID := welcomeB.PlayerID
 	recvType(t, connA, "lobby_update") // Alice sees Bob join
 
-	sendMsg(t, connA, server.SignalMessage{Type: "challenge", TargetID: bobID})
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: bobID})
 	recvType(t, connB, "challenge_received")
-	sendMsg(t, connB, server.SignalMessage{Type: "challenge_response", ChallengerID: aliceID, Accept: true})
+	sendMsg(t, connB, wire.Message{Type: "challenge_response", ChallengerID: aliceID, Accept: true})
 	recvType(t, connA, "game_start")
 	recvType(t, connB, "game_start")
 	// Drain the lobby_update broadcast sent after pairing so it doesn't
@@ -97,7 +98,7 @@ func TestRegister_WelcomeAndLobbyUpdate(t *testing.T) {
 	srv := newTestHub(t)
 
 	connA := dialWS(t, srv)
-	sendMsg(t, connA, server.SignalMessage{Type: "register", Name: "Alice"})
+	sendMsg(t, connA, wire.Message{Type: "register", Name: "Alice"})
 	welcome := recvType(t, connA, "welcome")
 
 	if welcome.PlayerID == "" {
@@ -112,7 +113,7 @@ func TestRegister_WelcomeAndLobbyUpdate(t *testing.T) {
 
 	// Second client registers; Alice should receive a lobby_update with 2 players.
 	connB := dialWS(t, srv)
-	sendMsg(t, connB, server.SignalMessage{Type: "register", Name: "Bob"})
+	sendMsg(t, connB, wire.Message{Type: "register", Name: "Bob"})
 	recvType(t, connB, "welcome")
 
 	update := recvType(t, connA, "lobby_update")
@@ -125,17 +126,17 @@ func TestChallenge_SendsChallengeReceived(t *testing.T) {
 	srv := newTestHub(t)
 
 	connA := dialWS(t, srv)
-	sendMsg(t, connA, server.SignalMessage{Type: "register", Name: "Alice"})
+	sendMsg(t, connA, wire.Message{Type: "register", Name: "Alice"})
 	welcomeA := recvType(t, connA, "welcome")
 	aliceID := welcomeA.PlayerID
 
 	connB := dialWS(t, srv)
-	sendMsg(t, connB, server.SignalMessage{Type: "register", Name: "Bob"})
+	sendMsg(t, connB, wire.Message{Type: "register", Name: "Bob"})
 	welcomeB := recvType(t, connB, "welcome")
 	bobID := welcomeB.PlayerID
 	recvType(t, connA, "lobby_update")
 
-	sendMsg(t, connA, server.SignalMessage{Type: "challenge", TargetID: bobID})
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: bobID})
 
 	msg := recvType(t, connB, "challenge_received")
 	if msg.ChallengerID != aliceID {
@@ -150,19 +151,19 @@ func TestChallengeAccept_StartsGame(t *testing.T) {
 	srv := newTestHub(t)
 
 	connA := dialWS(t, srv)
-	sendMsg(t, connA, server.SignalMessage{Type: "register", Name: "Alice"})
+	sendMsg(t, connA, wire.Message{Type: "register", Name: "Alice"})
 	welcomeA := recvType(t, connA, "welcome")
 	aliceID := welcomeA.PlayerID
 
 	connB := dialWS(t, srv)
-	sendMsg(t, connB, server.SignalMessage{Type: "register", Name: "Bob"})
+	sendMsg(t, connB, wire.Message{Type: "register", Name: "Bob"})
 	welcomeB := recvType(t, connB, "welcome")
 	bobID := welcomeB.PlayerID
 	recvType(t, connA, "lobby_update")
 
-	sendMsg(t, connA, server.SignalMessage{Type: "challenge", TargetID: bobID})
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: bobID})
 	recvType(t, connB, "challenge_received")
-	sendMsg(t, connB, server.SignalMessage{Type: "challenge_response", ChallengerID: aliceID, Accept: true})
+	sendMsg(t, connB, wire.Message{Type: "challenge_response", ChallengerID: aliceID, Accept: true})
 
 	gameStartA := recvType(t, connA, "game_start")
 	gameStartB := recvType(t, connB, "game_start")
@@ -179,19 +180,19 @@ func TestChallengeReject_NotifiesChallenger(t *testing.T) {
 	srv := newTestHub(t)
 
 	connA := dialWS(t, srv)
-	sendMsg(t, connA, server.SignalMessage{Type: "register", Name: "Alice"})
+	sendMsg(t, connA, wire.Message{Type: "register", Name: "Alice"})
 	welcomeA := recvType(t, connA, "welcome")
 	aliceID := welcomeA.PlayerID
 
 	connB := dialWS(t, srv)
-	sendMsg(t, connB, server.SignalMessage{Type: "register", Name: "Bob"})
+	sendMsg(t, connB, wire.Message{Type: "register", Name: "Bob"})
 	welcomeB := recvType(t, connB, "welcome")
 	bobID := welcomeB.PlayerID
 	recvType(t, connA, "lobby_update")
 
-	sendMsg(t, connA, server.SignalMessage{Type: "challenge", TargetID: bobID})
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: bobID})
 	recvType(t, connB, "challenge_received")
-	sendMsg(t, connB, server.SignalMessage{Type: "challenge_response", ChallengerID: aliceID, Accept: false})
+	sendMsg(t, connB, wire.Message{Type: "challenge_response", ChallengerID: aliceID, Accept: false})
 
 	msg := recvType(t, connA, "challenge_rejected")
 	if msg.Name != "Bob" {
@@ -203,7 +204,7 @@ func TestGameOver_ReturnsBothToWaiting(t *testing.T) {
 	srv := newTestHub(t)
 	connA, _, connB, _ := setupPairedGame(t, srv)
 
-	sendMsg(t, connA, server.SignalMessage{Type: "game_over"})
+	sendMsg(t, connA, wire.Message{Type: "game_over"})
 
 	update := recvType(t, connA, "lobby_update")
 	for _, p := range update.Players {
@@ -218,7 +219,7 @@ func TestRelay_OfferRoutedToPartner(t *testing.T) {
 	srv := newTestHub(t)
 	connA, _, connB, _ := setupPairedGame(t, srv)
 
-	sendMsg(t, connA, server.SignalMessage{Type: "offer", Payload: json.RawMessage(`"sdp-data"`)})
+	sendMsg(t, connA, wire.Message{Type: "offer", Payload: json.RawMessage(`"sdp-data"`)})
 
 	msg := recvType(t, connB, "offer")
 	if msg.Type != "offer" {

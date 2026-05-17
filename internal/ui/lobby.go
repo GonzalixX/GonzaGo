@@ -12,6 +12,7 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/gamestate"
 	"github.com/gonzabobillo/gonzago/internal/p2p"
 	"github.com/gonzabobillo/gonzago/internal/signaling"
+	"github.com/gonzabobillo/gonzago/internal/wire"
 )
 
 func parseKomi(s string) float64 {
@@ -66,7 +67,7 @@ func (a *App) ShowMenu() {
 				})
 				return
 			}
-			sc.Send(signaling.Message{Type: "register", Name: name})
+			sc.Send(wire.Message{Type: "register", Name: name})
 			// Wait for welcome
 			for msg := range sc.Recv() {
 				if msg.Type == "welcome" {
@@ -130,7 +131,7 @@ func (a *App) startLocalGame(boardSize int, komi float64) {
 }
 
 // ShowLobby displays the player lobby and handles challenge/accept flow.
-func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int, komi float64, initialPlayers []signaling.PlayerInfo) {
+func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int, komi float64, initialPlayers []wire.PlayerInfo) {
 	titleLbl := widget.NewLabelWithStyle("GonzaGo — Lobby", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	myLbl := widget.NewLabel(fmt.Sprintf("You: %s [waiting]", myName))
 
@@ -141,7 +142,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 		a.ShowMenu()
 	})
 
-	renderPlayers := func(players []signaling.PlayerInfo) {
+	renderPlayers := func(players []wire.PlayerInfo) {
 		items := []fyne.CanvasObject{}
 		for _, p := range players {
 			if p.ID == myID {
@@ -154,7 +155,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 			)
 			if p.Status == "waiting" {
 				btn := widget.NewButton("Challenge", func() {
-					sc.Send(signaling.Message{Type: "challenge", TargetID: p.ID})
+					sc.Send(wire.Message{Type: "challenge", TargetID: p.ID})
 				})
 				row.Add(btn)
 			}
@@ -193,7 +194,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 						"Challenge received",
 						cName+" challenges you. Accept?",
 						func(accept bool) {
-							sc.Send(signaling.Message{
+							sc.Send(wire.Message{
 								Type:         "challenge_response",
 								ChallengerID: cID,
 								Accept:       accept,
@@ -249,7 +250,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 					return
 				}
 				data, _ := json.Marshal(cand)
-				sc.Send(signaling.Message{Type: "ice_candidate", Payload: json.RawMessage(data)})
+				sc.Send(wire.Message{Type: "ice_candidate", Payload: json.RawMessage(data)})
 			case <-sc.Done():
 				return
 			case <-sigDone:
@@ -264,7 +265,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 			return
 		}
 		sdpJSON, _ := json.Marshal(sdp)
-		sc.Send(signaling.Message{Type: "offer", Payload: json.RawMessage(sdpJSON)})
+		sc.Send(wire.Message{Type: "offer", Payload: json.RawMessage(sdpJSON)})
 
 		// Listen for answer + ICE from White.
 		go func() {
@@ -297,7 +298,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 							return
 						}
 						ansJSON, _ := json.Marshal(answer)
-						sc.Send(signaling.Message{Type: "answer", Payload: json.RawMessage(ansJSON)})
+						sc.Send(wire.Message{Type: "answer", Payload: json.RawMessage(ansJSON)})
 					} else {
 						a.handleSignalingMsg(peer, msg)
 					}
@@ -350,7 +351,7 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 	}()
 }
 
-func (a *App) handleSignalingMsg(peer *p2p.Peer, msg signaling.Message) {
+func (a *App) handleSignalingMsg(peer *p2p.Peer, msg wire.Message) {
 	switch msg.Type {
 	case "answer":
 		var sdp string

@@ -12,6 +12,7 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/p2p"
 	"github.com/gonzabobillo/gonzago/internal/scoring"
 	"github.com/gonzabobillo/gonzago/internal/signaling"
+	"github.com/gonzabobillo/gonzago/internal/wire"
 )
 
 // GameScreen manages one full game (local or P2P).
@@ -430,7 +431,7 @@ func (gs *GameScreen) refreshUI() {
 					winnerColor = "white"
 				}
 
-				gs.sig.Send(signaling.Message{
+				gs.sig.Send(wire.Message{
 					Type:        "game_over",
 					WinnerColor: winnerColor,
 					BlackScore:  result.BlackScore,

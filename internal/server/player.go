@@ -1,6 +1,10 @@
 package server
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/gonzabobillo/gonzago/internal/wire"
+)
 
 type PlayerStatus = string
 
@@ -8,13 +12,6 @@ const (
 	StatusWaiting PlayerStatus = "waiting"
 	StatusPlaying PlayerStatus = "playing"
 )
-
-// PlayerInfo is the wire representation of a player sent to clients.
-type PlayerInfo struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-}
 
 // Player holds server-side state for a connected player.
 type Player struct {
@@ -79,12 +76,12 @@ func (s *playerStore) remove(id string) {
 	}
 }
 
-func (s *playerStore) list() []PlayerInfo {
+func (s *playerStore) list() []wire.PlayerInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]PlayerInfo, 0, len(s.players))
+	out := make([]wire.PlayerInfo, 0, len(s.players))
 	for _, p := range s.players {
-		out = append(out, PlayerInfo{ID: p.ID, Name: p.Name, Status: p.Status})
+		out = append(out, wire.PlayerInfo{ID: p.ID, Name: p.Name, Status: p.Status})
 	}
 	return out
 }
@@ -99,13 +96,13 @@ func (s *playerStore) all() []*Player {
 	return out
 }
 
-func (s *playerStore) snapshot() (infos []PlayerInfo, players []*Player) {
+func (s *playerStore) snapshot() (infos []wire.PlayerInfo, players []*Player) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	infos = make([]PlayerInfo, 0, len(s.players))
+	infos = make([]wire.PlayerInfo, 0, len(s.players))
 	players = make([]*Player, 0, len(s.players))
 	for _, p := range s.players {
-		infos = append(infos, PlayerInfo{ID: p.ID, Name: p.Name, Status: p.Status})
+		infos = append(infos, wire.PlayerInfo{ID: p.ID, Name: p.Name, Status: p.Status})
 		players = append(players, p)
 	}
 	return
