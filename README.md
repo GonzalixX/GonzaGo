@@ -9,7 +9,7 @@ A 2-player Go board game — playable in the **browser** or as a **native deskto
 
 ## Play Now
 
-Open **[gonzago.onrender.com](https://gonzago.onrender.com)** in any modern browser. No install required.
+Open **[gonzago.onrender.com/](https://gonzago.onrender.com/)** in any modern browser. No install required.
 
 > **Note:** Hosted on Render's free tier — the server may take ~30 seconds to wake up on first visit.
 

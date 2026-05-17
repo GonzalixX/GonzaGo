@@ -86,7 +86,7 @@ func (gs *GameScreen) buildWidgets() {
 
 // canvas builds and returns the complete fyne layout for this screen.
 func (gs *GameScreen) canvas() fyne.CanvasObject {
-	backBtn := widget.NewButton("← Menu", func() {
+	backBtn := widget.NewButton("< Menu", func() {
 		if gs.peer != nil {
 			gs.peer.Close()
 		}

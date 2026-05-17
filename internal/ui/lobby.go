@@ -136,7 +136,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, boardSize int
 
 	playerList := container.NewVBox()
 
-	backBtn := widget.NewButton("← Menu", func() {
+	backBtn := widget.NewButton("< Menu", func() {
 		sc.Close()
 		a.ShowMenu()
 	})
