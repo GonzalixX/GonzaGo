@@ -17,6 +17,8 @@ test_input.txt
 
 # Claude Code internals
 .claude/
+CLAUDE.md
+skills-lock.json
 
 # Environment configuration (local overrides)
 .env
