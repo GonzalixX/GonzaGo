@@ -30,5 +30,5 @@ func main() {
 	a := app.NewWithID("com.gonzabobillo.gonzago")
 	a.Settings().SetTheme(ui.GonzaTheme)
 	a.SetIcon(resourceIconPng)
-	ui.NewApp(a, serverURL, "").Run()
+	ui.NewApp(a, serverURL, "", "", "").Run()
 }

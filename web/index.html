@@ -1,34 +1,381 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GonzaGo</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: #1a1a1a; display: flex; align-items: center; justify-content: center; height: 100vh; flex-direction: column; }
-    #loading { color: #ccc; font-family: sans-serif; font-size: 1.2em; margin-bottom: 8px; }
-    #error { color: #f66; font-family: monospace; font-size: 0.9em; display: none; }
+
+    body {
+      background: #1a1020;
+      color: #f0e8ff;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     canvas { display: block; }
+
+    #auth-screen {
+      width: 100%;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    /* All pages hidden by default; JS activates the right one */
+    .page {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      max-width: 360px;
+    }
+    .page.active { display: flex; }
+
+    h1 {
+      font-size: 52px;
+      font-weight: bold;
+      color: #ff3cb4;
+      text-align: center;
+      line-height: 1;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      color: rgba(240, 232, 255, 0.55);
+      text-align: center;
+      margin-bottom: 48px;
+    }
+
+    form {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    input {
+      width: 100%;
+      padding: 13px 14px;
+      background: #2e1f42;
+      border: 1px solid rgba(255, 60, 180, 0.35);
+      border-radius: 6px;
+      color: #f0e8ff;
+      font-size: 16px;
+      outline: none;
+      transition: border-color 0.2s;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    input:focus { border-color: rgba(255, 60, 180, 0.78); }
+    input::placeholder { color: rgba(255, 60, 180, 0.45); }
+
+    .error {
+      color: #ff3c5a;
+      font-size: 13px;
+      text-align: center;
+      min-height: 18px;
+    }
+
+    button {
+      width: 100%;
+      padding: 13px 14px;
+      background: #2e1f42;
+      border: 1px solid rgba(255, 60, 180, 0.35);
+      border-radius: 6px;
+      color: #f0e8ff;
+      font-size: 16px;
+      cursor: pointer;
+      transition: background 0.15s;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    button:hover:not(:disabled) { background: rgba(255, 60, 180, 0.16); }
+    button:active:not(:disabled) { background: rgba(255, 60, 180, 0.24); }
+    button:disabled { opacity: 0.5; cursor: default; }
+
+    button.primary {
+      background: #ff3cb4;
+      border-color: #ff3cb4;
+      color: #1a1020;
+      font-weight: bold;
+    }
+    button.primary:hover:not(:disabled) { background: #e034a0; border-color: #e034a0; }
+
+    button.link {
+      background: none;
+      border: none;
+      color: rgba(255, 60, 180, 0.8);
+      font-size: 14px;
+      padding: 4px;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    button.link:hover { color: #ff3cb4; background: none; }
+
+    hr {
+      width: 100%;
+      border: none;
+      border-top: 1px solid rgba(255, 60, 180, 0.22);
+      margin: 10px 0;
+    }
+
+    .spacer-sm { height: 4px; }
+    .spacer-md { height: 12px; }
+
+    .info-text {
+      font-size: 15px;
+      color: rgba(240, 232, 255, 0.8);
+      text-align: center;
+      line-height: 1.5;
+    }
+
+    .big-label {
+      font-size: 18px;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    .loading-text {
+      font-size: 17px;
+      color: rgba(240, 232, 255, 0.6);
+      text-align: center;
+      margin-top: 48px;
+    }
   </style>
 </head>
 <body>
-  <div id="loading">Cargando GonzaGo...</div>
-  <div id="error"></div>
+  <div id="auth-screen">
+
+    <!-- ── LOGIN ── -->
+    <div class="page" id="page-login">
+      <h1>GonzaGo</h1>
+      <p class="subtitle">The Ancient Game of Go</p>
+      <form onsubmit="handleLogin(event)">
+        <input type="email" id="login-email" placeholder="Email"
+               autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <input type="password" id="login-password" placeholder="Password"
+               autocomplete="current-password">
+        <div class="error" id="login-error"></div>
+        <div class="spacer-sm"></div>
+        <button class="primary" type="submit" id="login-btn">Login</button>
+        <div style="text-align:center">
+          <button type="button" class="link" onclick="showPage('page-forgot')">Forgot password?</button>
+        </div>
+        <hr>
+        <button type="button" onclick="showPage('page-register')">Create account</button>
+      </form>
+    </div>
+
+    <!-- ── REGISTER ── -->
+    <div class="page" id="page-register">
+      <h1>GonzaGo</h1>
+      <p class="subtitle">Create your account</p>
+      <form onsubmit="handleRegister(event)">
+        <input type="text" id="reg-name" placeholder="Display name"
+               autocomplete="nickname" autocorrect="off">
+        <input type="email" id="reg-email" placeholder="Email"
+               autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <input type="password" id="reg-password" placeholder="Password (min 8 chars)"
+               autocomplete="new-password">
+        <div class="error" id="reg-error"></div>
+        <div class="spacer-sm"></div>
+        <button class="primary" type="submit" id="reg-btn">Create Account</button>
+        <hr>
+        <button type="button" onclick="showPage('page-login')">Back to Login</button>
+      </form>
+    </div>
+
+    <!-- ── FORGOT PASSWORD ── -->
+    <div class="page" id="page-forgot">
+      <h1>GonzaGo</h1>
+      <p class="subtitle">Reset your password</p>
+      <form onsubmit="handleForgotPassword(event)">
+        <input type="email" id="forgot-email" placeholder="Email"
+               autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false">
+        <div class="error" id="forgot-error"></div>
+        <div class="spacer-sm"></div>
+        <button class="primary" type="submit" id="forgot-btn">Send reset email</button>
+        <hr>
+        <button type="button" onclick="showPage('page-login')">Back to Login</button>
+      </form>
+    </div>
+
+    <!-- ── FORGOT PASSWORD: confirmation ── -->
+    <div class="page" id="page-forgot-ok">
+      <h1>GonzaGo</h1>
+      <div style="width:100%; display:flex; flex-direction:column; gap:16px; margin-top:48px;">
+        <p class="big-label">Email sent</p>
+        <p class="info-text">Check your email — click the link to set a new password.</p>
+        <hr>
+        <button onclick="showPage('page-login')">Back to Login</button>
+      </div>
+    </div>
+
+    <!-- ── RESET PASSWORD ── -->
+    <div class="page" id="page-reset">
+      <h1>GonzaGo</h1>
+      <p class="subtitle">Set new password</p>
+      <form onsubmit="handleResetPassword(event)">
+        <input type="password" id="reset-password" placeholder="New password (min 8 chars)"
+               autocomplete="new-password">
+        <div class="error" id="reset-error"></div>
+        <div class="spacer-sm"></div>
+        <button class="primary" type="submit" id="reset-btn">Set new password</button>
+      </form>
+    </div>
+
+    <!-- ── RESET PASSWORD: confirmation ── -->
+    <div class="page" id="page-reset-ok">
+      <h1>GonzaGo</h1>
+      <div style="width:100%; display:flex; flex-direction:column; gap:16px; margin-top:48px;">
+        <p class="big-label">Done!</p>
+        <p class="info-text">Password updated. Please log in.</p>
+        <hr>
+        <button class="primary" onclick="window.location.href='/'">Go to Login</button>
+      </div>
+    </div>
+
+    <!-- ── LOADING WASM ── -->
+    <div class="page" id="page-loading">
+      <h1>GonzaGo</h1>
+      <p class="loading-text">Loading...</p>
+    </div>
+
+    <!-- ── WASM ERROR ── -->
+    <div class="page" id="page-wasm-error">
+      <h1>GonzaGo</h1>
+      <div style="width:100%; display:flex; flex-direction:column; gap:16px; margin-top:48px;">
+        <p class="error" style="font-size:15px" id="wasm-error-msg"></p>
+        <button onclick="window.location.reload()">Retry</button>
+      </div>
+    </div>
+
+  </div><!-- #auth-screen -->
+
   <script src="wasm_exec.js"></script>
   <script>
-    const go = new Go();
-    WebAssembly.instantiateStreaming(fetch("gonzago.wasm"), go.importObject)
-      .then(result => {
-        document.getElementById("loading").style.display = "none";
-        go.run(result.instance);
-      })
-      .catch(err => {
-        document.getElementById("loading").textContent = "Error al cargar";
-        const el = document.getElementById("error");
-        el.style.display = "block";
-        el.textContent = err.message;
+    // ── Page routing ──────────────────────────────────────────────
+    function showPage(id) {
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    function setBusy(btnId, busy) {
+      document.getElementById(btnId).disabled = busy;
+    }
+
+    // ── Auth API helpers ──────────────────────────────────────────
+    async function postJSON(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
       });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text.trim() || res.statusText);
+      return JSON.parse(text);
+    }
+
+    // ── Handlers ─────────────────────────────────────────────────
+    async function handleLogin(e) {
+      e.preventDefault();
+      const email    = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const errEl    = document.getElementById('login-error');
+      errEl.textContent = '';
+      setBusy('login-btn', true);
+      try {
+        const data = await postJSON('/api/auth/login', { email, password });
+        launchApp(data.token, data.user_id, data.name);
+      } catch (err) {
+        errEl.textContent = err.message;
+      } finally {
+        setBusy('login-btn', false);
+      }
+    }
+
+    async function handleRegister(e) {
+      e.preventDefault();
+      const name     = document.getElementById('reg-name').value.trim();
+      const email    = document.getElementById('reg-email').value.trim();
+      const password = document.getElementById('reg-password').value;
+      const errEl    = document.getElementById('reg-error');
+      errEl.textContent = '';
+      setBusy('reg-btn', true);
+      try {
+        const data = await postJSON('/api/auth/register', { email, password, name });
+        launchApp(data.token, data.user_id, data.name);
+      } catch (err) {
+        errEl.textContent = err.message;
+      } finally {
+        setBusy('reg-btn', false);
+      }
+    }
+
+    async function handleForgotPassword(e) {
+      e.preventDefault();
+      const email = document.getElementById('forgot-email').value.trim();
+      const errEl = document.getElementById('forgot-error');
+      errEl.textContent = '';
+      setBusy('forgot-btn', true);
+      try {
+        await postJSON('/api/auth/forgot-password', { email });
+        showPage('page-forgot-ok');
+      } catch (err) {
+        errEl.textContent = err.message;
+      } finally {
+        setBusy('forgot-btn', false);
+      }
+    }
+
+    async function handleResetPassword(e) {
+      e.preventDefault();
+      const params      = new URLSearchParams(window.location.search);
+      const token       = params.get('token') || '';
+      const newPassword = document.getElementById('reset-password').value;
+      const errEl       = document.getElementById('reset-error');
+      errEl.textContent = '';
+      setBusy('reset-btn', true);
+      try {
+        await postJSON('/api/auth/reset-password', { token, new_password: newPassword });
+        showPage('page-reset-ok');
+      } catch (err) {
+        errEl.textContent = err.message;
+      } finally {
+        setBusy('reset-btn', false);
+      }
+    }
+
+    // ── WASM launch ───────────────────────────────────────────────
+    function launchApp(jwt, userID, userName) {
+      window.__gonzaAuth = { jwt, userID, userName };
+      showPage('page-loading');
+      const go = new Go();
+      WebAssembly.instantiateStreaming(fetch('gonzago.wasm'), go.importObject)
+        .then(result => {
+          document.getElementById('auth-screen').style.display = 'none';
+          go.run(result.instance);
+        })
+        .catch(err => {
+          document.getElementById('wasm-error-msg').textContent = err.message;
+          showPage('page-wasm-error');
+        });
+    }
+
+    // ── Initial routing ───────────────────────────────────────────
+    if (window.location.pathname === '/reset-password') {
+      showPage('page-reset');
+    } else {
+      showPage('page-login');
+    }
   </script>
 </body>
 </html>

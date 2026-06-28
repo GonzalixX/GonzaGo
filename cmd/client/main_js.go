@@ -4,7 +4,6 @@
 package main
 
 import (
-	"net/url"
 	"syscall/js"
 
 	"fyne.io/fyne/v2/app"
@@ -19,17 +18,17 @@ func main() {
 	}
 	serverURL := proto + "://" + loc.Get("host").String() + "/ws"
 
-	var resetToken string
-	if loc.Get("pathname").String() == "/reset-password" {
-		search := loc.Get("search").String()
-		if len(search) > 1 {
-			q, _ := url.ParseQuery(search[1:]) // strip leading "?"
-			resetToken = q.Get("token")
-		}
+	// Auth credentials are set on window.__gonzaAuth by the HTML login form
+	// before the WASM module is initialised.
+	jwt, userID, userName := "", "", ""
+	if auth := js.Global().Get("__gonzaAuth"); auth.Truthy() {
+		jwt = auth.Get("jwt").String()
+		userID = auth.Get("userID").String()
+		userName = auth.Get("userName").String()
 	}
 
 	a := app.NewWithID("com.gonzabobillo.gonzago")
 	a.Settings().SetTheme(ui.GonzaTheme)
 	a.SetIcon(resourceIconPng)
-	ui.NewApp(a, serverURL, resetToken).Run()
+	ui.NewApp(a, serverURL, jwt, userID, userName).Run()
 }

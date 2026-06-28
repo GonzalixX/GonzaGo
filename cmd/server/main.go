@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/gonzabobillo/gonzago/internal/auth"
 	"github.com/gonzabobillo/gonzago/internal/db"
@@ -60,6 +61,11 @@ func main() {
 		mux.HandleFunc("/api/stats/rankings", makeRankingsHandler(database))
 	}
 
+	// Serve index.html for the reset-password SPA route so the HTML form
+	// can read the ?token= query param and handle the flow natively.
+	mux.HandleFunc("/reset-password", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
+	})
 	mux.Handle("/", http.FileServer(http.Dir(webDir)))
 
 	addr := ":" + port
