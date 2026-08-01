@@ -97,7 +97,6 @@
       -webkit-appearance: none;
       appearance: none;
     }
-    button:hover:not(:disabled) { background: rgba(255, 60, 180, 0.16); }
     button:active:not(:disabled) { background: rgba(255, 60, 180, 0.24); }
     button:disabled { opacity: 0.5; cursor: default; }
 
@@ -107,7 +106,6 @@
       color: #1a1020;
       font-weight: bold;
     }
-    button.primary:hover:not(:disabled) { background: #e034a0; border-color: #e034a0; }
 
     button.link {
       background: none;
@@ -118,7 +116,15 @@
       text-decoration: underline;
       cursor: pointer;
     }
-    button.link:hover { color: #ff3cb4; background: none; }
+
+    /* Hover styles only for devices with a real pointer — on touch devices
+       (iOS Safari especially) a :hover rule makes the first tap simulate
+       hover instead of firing click, requiring a second tap to activate. */
+    @media (hover: hover) and (pointer: fine) {
+      button:hover:not(:disabled) { background: rgba(255, 60, 180, 0.16); }
+      button.primary:hover:not(:disabled) { background: #e034a0; border-color: #e034a0; }
+      button.link:hover { color: #ff3cb4; background: none; }
+    }
 
     hr {
       width: 100%;
