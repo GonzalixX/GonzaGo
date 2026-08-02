@@ -66,3 +66,18 @@ func TestBoardRender(t *testing.T) {
 
 	t.Logf("bg=%v  black_stone=%v  white_stone=%v", bg, stone, wstone)
 }
+
+// TestBoardWidgetMinSizeFitsMobile guards against BoardWidget.MinSize growing
+// past common phone viewport widths. Fyne's WASM glCanvas.SetContent forces
+// the whole canvas to at least the content's MinSize (size.Max(...)), so a
+// large fixed MinSize here would make the game canvas wider than the phone
+// screen the moment the board is shown.
+func TestBoardWidgetMinSizeFitsMobile(t *testing.T) {
+	const smallestSupportedPhoneWidth = 320
+
+	w := NewBoardWidget(19)
+	min := w.MinSize()
+	if min.Width > smallestSupportedPhoneWidth || min.Height > smallestSupportedPhoneWidth {
+		t.Errorf("BoardWidget.MinSize() = %v, want both dimensions <= %d to avoid forcing the WASM canvas wider than a phone viewport", min, smallestSupportedPhoneWidth)
+	}
+}

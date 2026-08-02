@@ -62,8 +62,14 @@ func NewBoardWidget(size int) *BoardWidget {
 	return b
 }
 
+// MinSize is intentionally small. Fyne's WASM canvas.SetContent forces the
+// canvas itself to grow to at least the content's MinSize (see glCanvas.
+// SetContent, which does size.Max(content.MinSize())) — a large fixed
+// MinSize here would force the whole game canvas wider than a phone's
+// viewport. container.NewBorder always gives the center object (this board)
+// all remaining space regardless of MinSize, so this only sets a floor.
 func (b *BoardWidget) MinSize() fyne.Size {
-	return fyne.NewSize(440, 440)
+	return fyne.NewSize(160, 160)
 }
 
 func (b *BoardWidget) CreateRenderer() fyne.WidgetRenderer {
