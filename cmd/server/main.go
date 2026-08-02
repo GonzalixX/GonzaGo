@@ -66,13 +66,26 @@ func main() {
 	mux.HandleFunc("/reset-password", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(webDir, "index.html"))
 	})
-	mux.Handle("/", http.FileServer(http.Dir(webDir)))
+	mux.Handle("/", noCacheHeader(http.FileServer(http.Dir(webDir))))
 
 	addr := ":" + port
 	log.Printf("GonzaGo server listening on %s (web: %s)", addr, webDir)
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("ListenAndServe: %v", err)
 	}
+}
+
+// noCacheHeader forces browsers to revalidate static assets (index.html,
+// gonzago.wasm, wasm_exec.js) with the server on every load instead of
+// trusting a local heuristic cache — otherwise a new deploy's WASM binary
+// can silently keep being served from a stale browser cache. http.FileServer
+// still handles conditional GETs (ETag/If-Modified-Since) underneath, so an
+// unchanged file still gets a cheap 304 rather than a full re-download.
+func noCacheHeader(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		h.ServeHTTP(w, r)
+	})
 }
 
 func envOrDefault(key, def string) string {
