@@ -23,13 +23,23 @@ var (
 	colBg         = color.RGBA{46, 31, 66, 255}   // #2e1f42 — lighter purple (black stones visible)
 	colGrid       = color.RGBA{255, 60, 180, 82}   // magenta grid ~32% opacity
 	colHoshi      = color.RGBA{255, 60, 180, 140}  // magenta hoshi dots
-	colBlackStone = color.RGBA{15, 10, 22, 255}    // very dark purple-black
-	colWhiteStone = color.RGBA{240, 232, 255, 255} // lavender-white #f0e8ff
-	colWhiteEdge  = color.RGBA{160, 140, 190, 255} // lavender edge
+	colBlackStone = color.RGBA{15, 10, 22, 255}    // very dark purple-black (flat — used for HUD swatches)
+	colWhiteStone = color.RGBA{240, 232, 255, 255} // lavender-white #f0e8ff (flat — used for HUD swatches)
 	colDeadMark   = color.RGBA{255, 60, 180, 255}  // neon magenta X
 	colLastMove   = color.RGBA{255, 60, 180, 230}  // neon magenta dot (both colors)
 	colTerBlack   = color.RGBA{10, 5, 20, 166}     // dark territory dot
 	colTerWhite   = color.RGBA{240, 232, 255, 115} // light territory dot
+
+	// Neon Ring stone style: glossy gradient body + colored ring + soft halo.
+	colBlackCenter = color.RGBA{36, 23, 51, 255}   // #241733
+	colBlackEdge   = color.RGBA{13, 7, 20, 255}    // #0d0714
+	colBlackRing   = color.RGBA{255, 60, 180, 255} // #ff3cb4 magenta
+	colBlackHalo   = color.RGBA{255, 60, 180, 140} // magenta glow ~55% peak
+
+	colWhiteCenter = color.RGBA{245, 238, 255, 255} // #f5eeff
+	colWhiteEdge   = color.RGBA{214, 200, 238, 255} // #d6c8ee
+	colWhiteRing   = color.RGBA{78, 227, 255, 255}  // #4ee3ff cyan
+	colWhiteHalo   = color.RGBA{78, 227, 255, 140}  // cyan glow ~55% peak
 )
 
 // BoardWidget is a custom fyne widget that draws a Go board.
@@ -129,6 +139,11 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 	}
 
 	stoneR := int(step*0.46) + 1
+	ringThickness := float64(stoneR) * 0.09
+	if ringThickness < 1.5 {
+		ringThickness = 1.5
+	}
+	haloWidth := int(float64(stoneR)*0.35) + 1
 
 	// Territory overlay (scoring phase).
 	if b.TerritoryMap != nil && b.GetColor != nil {
@@ -162,12 +177,13 @@ func (b *BoardWidget) draw(pw, ph int) image.Image {
 				cy := offY + int(margin+float32(y)*step)
 				switch c {
 				case gamestate.Black:
-					fillCircle(img, cx, cy, stoneR, colBlackStone)
-					fillCircle(img, cx-stoneR/4, cy-stoneR/4, stoneR/4, color.RGBA{80, 60, 110, 150})
+					drawHalo(img, cx, cy, stoneR, colBlackHalo, haloWidth)
+					fillCircleGradient(img, cx, cy, stoneR, colBlackCenter, colBlackEdge, -0.4, -0.35)
+					drawRingAA(img, cx, cy, stoneR, ringThickness, colBlackRing)
 				case gamestate.White:
-					fillCircle(img, cx, cy, stoneR, colWhiteStone)
-					drawCircleOutline(img, cx, cy, stoneR, colWhiteEdge)
-					fillCircle(img, cx-stoneR/4, cy-stoneR/4, stoneR/4, color.RGBA{255, 255, 255, 160})
+					drawHalo(img, cx, cy, stoneR, colWhiteHalo, haloWidth)
+					fillCircleGradient(img, cx, cy, stoneR, colWhiteCenter, colWhiteEdge, -0.4, -0.35)
+					drawRingAA(img, cx, cy, stoneR, ringThickness, colWhiteRing)
 				}
 				if b.IsDead != nil && b.IsDead(x, y) {
 					drawX(img, cx, cy, stoneR/2, colDeadMark)
