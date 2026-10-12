@@ -405,10 +405,12 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 			})
 			return
 		case <-peer.Done():
-			a.abortHandshake(sc, peer, sigDone, myID, myName)
+			close(sigDone)
+			a.abortHandshake(sc, peer, myID, myName, errNoP2P)
 			return
 		case <-time.After(handshakeTimeout):
-			a.abortHandshake(sc, peer, sigDone, myID, myName)
+			close(sigDone)
+			a.abortHandshake(sc, peer, myID, myName, errNoP2P)
 			return
 		}
 		close(sigDone)
@@ -421,27 +423,22 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 				BoardSize: boardSize,
 				Komi:      komi,
 			}); err != nil {
-				fyne.Do(func() {
-					dialog.ShowError(fmt.Errorf("failed to send game config: %v", err), a.win)
-					a.ShowMenu()
-				})
+				a.abortHandshake(sc, peer, myID, myName, fmt.Errorf("failed to send game config: %v", err))
 				return
 			}
 		} else {
-			msg, ok := <-peer.Recv()
-			if !ok {
-				fyne.Do(func() {
-					dialog.ShowError(fmt.Errorf("connection lost before game config received"), a.win)
-					a.ShowMenu()
-				})
+			var msg p2p.GameMessage
+			select {
+			case msg = <-peer.Recv():
+			case <-peer.Done():
+				a.abortHandshake(sc, peer, myID, myName, errNoP2P)
+				return
+			case <-time.After(handshakeTimeout):
+				a.abortHandshake(sc, peer, myID, myName, errNoP2P)
 				return
 			}
 			if msg.Type != p2p.MsgGameConfig || !msg.Valid() || msg.Komi < 0 || msg.Komi > 100 {
-				peer.Close()
-				fyne.Do(func() {
-					dialog.ShowError(fmt.Errorf("invalid game config received from opponent"), a.win)
-					a.ShowMenu()
-				})
+				a.abortHandshake(sc, peer, myID, myName, fmt.Errorf("invalid game config received from opponent"))
 				return
 			}
 			cfg.BoardSize = msg.BoardSize
@@ -457,15 +454,17 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 	}()
 }
 
-// abortHandshake gives up on a P2P connection that failed or never opened,
-// frees both players on the server (game_over without a winner is not
-// recorded) and returns to the lobby on the same signaling connection.
-func (a *App) abortHandshake(sc *signaling.Client, peer *p2p.Peer, sigDone chan struct{}, myID, myName string) {
-	close(sigDone)
+var errNoP2P = fmt.Errorf("could not establish a P2P connection with your opponent")
+
+// abortHandshake gives up on a game that could not start (P2P link failed or
+// never opened, bad config), frees both players on the server (game_over
+// without a winner is not recorded) and returns to the lobby on the same
+// signaling connection. The handshake's signaling readers must be stopped.
+func (a *App) abortHandshake(sc *signaling.Client, peer *p2p.Peer, myID, myName string, err error) {
 	peer.Close()
 	sc.Send(wire.Message{Type: "game_over"})
 	fyne.Do(func() {
-		dialog.ShowError(fmt.Errorf("could not establish a P2P connection with your opponent"), a.win)
+		dialog.ShowError(err, a.win)
 		a.ShowLobby(sc, myID, myName, nil)
 	})
 }

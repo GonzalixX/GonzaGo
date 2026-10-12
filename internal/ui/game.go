@@ -31,7 +31,7 @@ type GameScreen struct {
 	gameOverOnce sync.Once
 
 	// Online only: sigLoop keeps reading the signaling connection during the
-	// game (so pings are answered and opponent_left is seen) until sigStop.
+	// game (opponent_left, lobby updates) until sigStop.
 	sigStop     chan struct{}
 	sigStopOnce sync.Once
 	lobbyTimer  *time.Timer // returns to the lobby after the game ends
