@@ -283,9 +283,8 @@ func (gs *GameScreen) p2pLoop() {
 	}
 }
 
-// sigLoop drains the signaling connection while the game runs. Without it the
-// receive buffer fills with lobby updates, the client stops reading, pings go
-// unanswered and the server drops the connection before game_over is sent.
+// sigLoop reads the signaling connection while the game runs, so the server's
+// opponent_left notice ends the game and lobby updates do not pile up unread.
 func (gs *GameScreen) sigLoop() {
 	for {
 		select {
