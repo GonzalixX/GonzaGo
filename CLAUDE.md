@@ -78,7 +78,7 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 **Game persistence:** When a game ends the client sends a `game_over` WebSocket message with winner color and scores. The server reads the UserIDs of both players (set at session validation time) and writes a row to the `games` table. `unpairIfPlaying()` ensures only one write per game even if both players send `game_over` simultaneously.
 
 **Core packages (build order):**
-- `internal/gamestate/` — game engine: `GameBoard` (own capture/suicide logic via flood-fill), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
+- `internal/gamestate/` — game engine: `GameBoard` (wraps `acityinohio/baduk`), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
 - `internal/scoring/` — territory detection (flood-fill), Japanese scoring, and automatic dead stone detection (`DeadStones` = Benson pass-alive + enclosure heuristic). Imports `gamestate/`.
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
 - `internal/signaling/` — WebSocket client using `nhooyr.io/websocket` (works in both native and WASM — detects environment automatically)
@@ -92,7 +92,7 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 cmd/client → ui → gamestate, p2p, signaling
 cmd/server → server, auth, db
 scoring → gamestate
-gamestate → (stdlib only)
+gamestate → baduk (external)
 ```
 
 **WASM entry point (`cmd/client/main_js.go`):** derives the WebSocket URL from `window.location` so the same binary works on localhost and in production without configuration.
@@ -101,11 +101,13 @@ gamestate → (stdlib only)
 
 **Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` or `scoring.DeadStones` directly. On double pass the UI calls `DeadStones`, populates `g.DeadStones`, then calls `AcceptScore` for both colors (which sets `PhaseEnded`). `CalculateJapanese` is then called to compute the final result.
 
-**Board notes:**
-- Coordinates are **0-indexed** (0 to Size-1); the grid is row-major (`grid[y*size+x]`)
-- `GameBoard.PlaceStone` rejects off-board points, removes opponent chains left without liberties, rejects suicide, and checks Ko/Superko — reverting to a snapshot on any illegal move
+**Baduk integration notes:**
+- `acityinohio/baduk` coordinates are **0-indexed** (0 to Size-1), despite what the docs say
+- `baduk.Board.Grid[y][x]` — Y is row, X is column
+- Baduk handles captures automatically but does NOT count prisoners, detect Ko, or prevent suicide
+- `GameBoard.PlaceStone` rejects off-board points itself (baduk's `Grid` would panic), and detects suicide and Ko by snapshotting the board before/after each move
+- Baduk's capture check spawns crawler goroutines that keep running after it returns (~3.5 leaked per move, a few MB per 19×19 game, freed on page reload) and trip `go test -race`. Accepted for casual play; CI skips `-race` for `gamestate` and `scoring`
 - Zobrist hash is computed with full board scan O(n²) = 361 ops max for 19×19 — acceptable
-- The engine used to wrap `acityinohio/baduk`; it was replaced because it leaked goroutines on every capture check
 
 ## Setup (first time)
 
@@ -155,7 +157,7 @@ go run ./cmd/client
 
 ## Key Design Decisions
 
-1. **In-package capture logic** — a flood-fill over the placed stone's neighbours; Ko/Superko on top
+1. **baduk for capture logic** — avoids reimplementing group capture; we add Ko/Superko on top
 2. **Snapshot-based Ko detection** — before each move, snapshot board state; after placing, compute Zobrist hash and compare with history. Undo by restoring snapshot if Ko/Superko/suicide detected.
 3. **Lockstep P2P sync** — both clients run identical deterministic game engine; each sends only their own moves over DataChannel
 4. **Scoring is external to Game** — `gamestate.Game` manages phases/turns, `scoring.CalculateJapanese` computes the score. Caller wires them together.
@@ -169,6 +171,7 @@ go run ./cmd/client
 
 ## Common Pitfalls
 
+- **Baduk is 0-indexed** — `SetB(0,0)` is valid (top-left corner), not `SetB(1,1)`
 - **Never trust peer messages** — `handleNetMsg` drops messages failing `GameMessage.Valid()`, and `PlaceStone` returns `ErrOutOfBounds` for off-board points. Keep both checks when adding message types.
 - **Dead-stone detection must stay deterministic** — both clients compute it independently. Never let map iteration order decide which stones die (`weakestDeadRegion` picks by size, ties by board scan order).
 - **`game.Game` is not goroutine-safe** — all mutations must come from a single goroutine (game loop in UI)

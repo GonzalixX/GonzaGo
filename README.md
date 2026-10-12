@@ -63,7 +63,7 @@ The desktop and web clients are the same Go code, compiled two ways:
 
 ## Core Game Engine
 
-- Board, captures and suicide detection implemented in-package (flood-fill, no external Go library)
+- [acityinohio/baduk](https://github.com/acityinohio/baduk) for board state and capture logic (it leaves a few goroutines behind per capture check, a known trade-off for casual play)
 - Ko/Superko detection via Zobrist hashing (snapshot before and after each move)
 - Japanese scoring with territory flood-fill
 - Automatic dead stone detection, no manual marking. On double pass the engine combines Benson's pass-alive algorithm with a small enclosure heuristic (eye spaces counted by influence) and goes straight to the final result. It is deterministic, so both players get the same score without exchanging extra messages. It is not a neural net: seki and some nakade shapes can be misjudged
@@ -161,7 +161,7 @@ go test $(go list ./... | grep -v /cmd/client)
 CGO_ENABLED=1 go build ./cmd/client
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs gofmt, `go vet`, the race-enabled tests and the server + WASM builds on every push and pull request.
+GitHub Actions (`.github/workflows/ci.yml`) runs gofmt, `go vet`, the tests (with the race detector on the server, P2P and UI packages) and the server + WASM builds on every push and pull request.
 
 ---
 

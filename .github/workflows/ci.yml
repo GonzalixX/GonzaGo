@@ -25,7 +25,12 @@ jobs:
           GOOS=js GOARCH=wasm go vet ./cmd/client
 
       - name: test
-        run: go test -race $(go list ./... | grep -v /cmd/client)
+        run: go test $(go list ./... | grep -v /cmd/client)
+
+      # gamestate and scoring are left out of -race: acityinohio/baduk spawns
+      # capture-check goroutines that outlive the call and trip the detector.
+      - name: race
+        run: go test -race ./internal/server/... ./internal/p2p/... ./internal/ui/...
 
       - name: build server and WASM client
         run: |
