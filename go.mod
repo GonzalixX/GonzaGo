@@ -4,7 +4,6 @@ go 1.24.0
 
 require (
 	fyne.io/fyne/v2 v2.7.4
-	github.com/acityinohio/baduk v0.0.0-20170329050433-661f1b5d3ad1
 	github.com/gorilla/websocket v1.5.3
 	github.com/joho/godotenv v1.5.1
 	github.com/lib/pq v1.12.3

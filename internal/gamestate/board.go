@@ -3,8 +3,6 @@ package gamestate
 import (
 	"errors"
 	"math/rand"
-
-	"github.com/acityinohio/baduk"
 )
 
 // Color represents the color of a stone.
@@ -43,15 +41,11 @@ func init() {
 	}
 }
 
-// boardCell is a snapshot of a board cell.
-type boardCell struct{ Black, White, Empty bool }
-
-// boardSnapshot saves the complete board state to be able to revert.
-type boardSnapshot [][]boardCell
-
-// GameBoard wraps baduk.Board adding Ko/Superko, history and prisoners.
+// GameBoard holds the board state plus Ko/Superko history and prisoners.
+// Captures are computed in-package (flood-fill on the placed stone's
+// neighbours); no external Go library is involved.
 type GameBoard struct {
-	b         baduk.Board
+	grid      []Color // row-major: grid[y*size+x]
 	size      int
 	prisoners [2]int   // [0]=prisoners taken by Black, [1]=by White
 	history   []uint64 // Zobrist hashes after each move
@@ -62,10 +56,7 @@ func NewGameBoard(size int) (*GameBoard, error) {
 	if size != 9 && size != 13 && size != 19 {
 		return nil, errors.New("board size must be 9, 13, or 19")
 	}
-	gb := &GameBoard{size: size}
-	if err := gb.b.Init(size); err != nil {
-		return nil, err
-	}
+	gb := &GameBoard{size: size, grid: make([]Color, size*size)}
 	// Save initial hash (empty board)
 	gb.history = append(gb.history, gb.ZobristHash())
 	return gb, nil
@@ -76,15 +67,11 @@ func (gb *GameBoard) Size() int { return gb.size }
 
 // At returns the color of the cell at (x, y) (0-indexed).
 func (gb *GameBoard) At(p Point) Color {
-	piece := gb.b.Grid[p.Y][p.X]
-	switch {
-	case piece.Black:
-		return Black
-	case piece.White:
-		return White
-	default:
-		return Empty
-	}
+	return gb.grid[p.Y*gb.size+p.X]
+}
+
+func (gb *GameBoard) set(p Point, c Color) {
+	gb.grid[p.Y*gb.size+p.X] = c
 }
 
 // Prisoners returns the number of prisoners taken by each color.
@@ -102,11 +89,10 @@ func (gb *GameBoard) ZobristHash() uint64 {
 	var h uint64
 	for y := 0; y < gb.size; y++ {
 		for x := 0; x < gb.size; x++ {
-			p := gb.b.Grid[y][x]
-			switch {
-			case p.Black:
+			switch gb.At(Point{X: x, Y: y}) {
+			case Black:
 				h ^= zobristTable[y][x][0]
-			case p.White:
+			case White:
 				h ^= zobristTable[y][x][1]
 			}
 		}
@@ -114,42 +100,28 @@ func (gb *GameBoard) ZobristHash() uint64 {
 	return h
 }
 
-// snapshot takes a copy of the board state so it can be reverted.
-func (gb *GameBoard) snapshot() boardSnapshot {
-	s := make(boardSnapshot, gb.size)
-	for y := range s {
-		s[y] = make([]boardCell, gb.size)
-		for x := range s[y] {
-			p := &gb.b.Grid[y][x]
-			s[y][x] = boardCell{p.Black, p.White, p.Empty}
-		}
-	}
-	return s
-}
-
-// restore reverts the board to the state saved in the snapshot.
-func (gb *GameBoard) restore(s boardSnapshot) {
-	for y := range s {
-		for x := range s[y] {
-			p := &gb.b.Grid[y][x]
-			p.Black = s[y][x].Black
-			p.White = s[y][x].White
-			p.Empty = s[y][x].Empty
-		}
-	}
-}
-
-// countColor counts the pieces of a color on the board.
-func (gb *GameBoard) countColor(c Color) int {
-	n := 0
-	for y := 0; y < gb.size; y++ {
-		for x := 0; x < gb.size; x++ {
-			if gb.At(Point{x, y}) == c {
-				n++
+// group returns the chain containing p and whether it has at least one liberty.
+func (gb *GameBoard) group(p Point) (stones []Point, hasLiberty bool) {
+	c := gb.At(p)
+	seen := map[Point]bool{p: true}
+	queue := []Point{p}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		stones = append(stones, cur)
+		for _, n := range gb.Neighbors(cur) {
+			switch gb.At(n) {
+			case Empty:
+				hasLiberty = true
+			case c:
+				if !seen[n] {
+					seen[n] = true
+					queue = append(queue, n)
+				}
 			}
 		}
 	}
-	return n
+	return stones, hasLiberty
 }
 
 // Legality errors.
@@ -174,24 +146,27 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 		return ErrOccupied
 	}
 
-	// 2. Snapshot before the move
-	snap := gb.snapshot()
-	opponentBefore := gb.countColor(c.Opponent())
+	// 2. Snapshot before the move so an illegal move can be reverted
+	snap := append([]Color(nil), gb.grid...)
 
-	// 3. Place the stone (baduk applies captures automatically)
-	var err error
-	if c == Black {
-		err = gb.b.SetB(p.X, p.Y)
-	} else {
-		err = gb.b.SetW(p.X, p.Y)
-	}
-	if err != nil {
-		return err
+	// 3. Place the stone and remove adjacent opponent chains left without liberties
+	gb.set(p, c)
+	captured := 0
+	for _, n := range gb.Neighbors(p) {
+		if gb.At(n) != c.Opponent() {
+			continue
+		}
+		if stones, alive := gb.group(n); !alive {
+			for _, s := range stones {
+				gb.set(s, Empty)
+			}
+			captured += len(stones)
+		}
 	}
 
-	// 4. Detect suicide: if the placed stone no longer exists = was captured
-	if gb.b.Grid[p.Y][p.X].Empty {
-		gb.restore(snap)
+	// 4. Detect suicide: the placed chain has no liberties after captures
+	if _, alive := gb.group(p); !alive {
+		gb.grid = snap
 		return ErrSuicide
 	}
 
@@ -203,21 +178,19 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 		// Superko subsumes simple Ko: check against entire history.
 		for _, h := range gb.history {
 			if newHash == h {
-				gb.restore(snap)
+				gb.grid = snap
 				return ErrSuperko
 			}
 		}
 	} else {
 		// Simple Ko only: new state must not equal the state two moves ago.
 		if len(gb.history) >= 2 && newHash == gb.history[len(gb.history)-2] {
-			gb.restore(snap)
+			gb.grid = snap
 			return ErrKo
 		}
 	}
 
-	// 8. Legal move: update prisoners and history
-	opponentAfter := gb.countColor(c.Opponent())
-	captured := opponentBefore - opponentAfter
+	// 7. Legal move: update prisoners and history
 	if c == Black {
 		gb.prisoners[0] += captured
 	} else {
@@ -226,11 +199,6 @@ func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
 	gb.history = append(gb.history, newHash)
 
 	return nil
-}
-
-// PrettyString delegates to baduk for terminal visualization.
-func (gb *GameBoard) PrettyString() string {
-	return gb.b.PrettyString()
 }
 
 // ForEach itera sobre todas las celdas del tablero llamando f(p, color).
