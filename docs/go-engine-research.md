@@ -1,5 +1,11 @@
 # Go AI Engines Research: Dead Stone Detection for GonzaGo
 
+> **Historical note.** This is the original research that led to the current
+> design. Its recommendation (cooperative manual marking + GNU Go) was not
+> adopted: GonzaGo detects dead stones automatically with Benson's algorithm
+> plus an enclosure heuristic (`internal/scoring/deadstones.go`), with no
+> engine dependency and no manual marking.
+
 ## Executive Summary
 
 Investigated KataGo, Leela Zero, GNU Go, and other Go engines for automated dead stone detection. 

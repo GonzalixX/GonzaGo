@@ -20,12 +20,14 @@ Hosted on Render's free tier, so the server can take up to 30 seconds to wake up
 ┌──────────────────────────────────────────────────────────────┐
 │                   gonzago.onrender.com                       │
 │                                                              │
-│   GET  /                    serves gonzago.wasm + HTML      │
-│   GET  /ws?token=<JWT>      WebSocket signaling              │
-│   GET  /health              health check (UptimeRobot)      │
-│   POST /api/auth/register   register (Stack Auth)           │
-│   POST /api/auth/login      login (Stack Auth)              │
-│   GET  /api/stats           player stats (Neon DB)          │
+│   GET  /                      serves gonzago.wasm + HTML    │
+│   GET  /ws?token=<session>    WebSocket signaling           │
+│   GET  /health                health check (UptimeRobot)    │
+│   POST /api/auth/register     register (Neon Auth)          │
+│   POST /api/auth/login        login (Neon Auth)             │
+│   POST /api/auth/forgot-password / reset-password           │
+│   GET  /api/stats             player stats (Neon DB)        │
+│   GET  /api/stats/rankings    top winners + my opponents    │
 └──────────────────────────────────────────────────────────────┘
          ▲                          ▲
          │ WebSocket (signaling)    │ WebSocket (signaling)
@@ -46,7 +48,7 @@ The server has three jobs:
 
 1. **Static file host.** Serves the compiled WebAssembly app (`gonzago.wasm`, `wasm_exec.js`, `index.html`) so any browser can run the game with no install.
 2. **WebRTC signaling.** Relays SDP offers/answers and ICE candidates so two players can open a direct P2P connection. Once the DataChannel is open, moves go straight between players and the server is no longer involved.
-3. **REST API.** Handles auth through [Neon Auth (Stack Auth)](https://neon.tech/docs/auth) and saves finished games to Neon PostgreSQL. Stats live at `/api/stats`.
+3. **REST API.** Handles auth through [Neon Auth](https://neon.tech/docs/auth) (Better Auth under the hood) and saves finished games to Neon PostgreSQL. Stats and rankings live under `/api/stats`.
 
 The desktop and web clients are the same Go code, compiled two ways:
 
@@ -61,11 +63,12 @@ The desktop and web clients are the same Go code, compiled two ways:
 
 ## Core Game Engine
 
-- [acityinohio/baduk](https://github.com/acityinohio/baduk) for board state and capture logic
+- Board, captures and suicide detection implemented in-package (flood-fill, no external Go library)
 - Ko/Superko detection via Zobrist hashing (snapshot before and after each move)
 - Japanese scoring with territory flood-fill
-- Automatic dead stone detection via Benson's pass-alive algorithm. On double pass the engine identifies unconditionally dead groups on its own and goes straight to the final result, no manual marking
-- Lockstep P2P sync: both clients run the same deterministic engine, each sending only its own moves
+- Automatic dead stone detection, no manual marking. On double pass the engine combines Benson's pass-alive algorithm with a small enclosure heuristic (eye spaces counted by influence) and goes straight to the final result. It is deterministic, so both players get the same score without exchanging extra messages. It is not a neural net: seki and some nakade shapes can be misjudged
+- Lockstep P2P sync: both clients run the same deterministic engine, each sending only its own moves. Moves received from the peer are validated before being applied
+- Only a public STUN server is used (no TURN), so players behind some NATs (e.g. mobile CGNAT) may not be able to connect; the handshake gives up after 30 seconds
 
 ---
 
@@ -74,10 +77,10 @@ The desktop and web clients are the same Go code, compiled two ways:
 To run the web client: just a browser (Chrome, Firefox, Edge, Safari).
 
 To build the desktop client:
-- Go 1.22+ ([download](https://go.dev/dl/))
+- Go 1.24+ ([download](https://go.dev/dl/))
 - GCC or MinGW-w64 with `CGO_ENABLED=1` (Fyne needs CGO)
 
-To build the server or run tests: Go 1.22+, no CGO needed.
+To build the server or run tests: Go 1.24+, no CGO needed.
 
 ---
 
@@ -101,6 +104,14 @@ go run ./cmd/server
 # 3. Open http://localhost:8080 in your browser
 ```
 
+Linux/macOS:
+
+```bash
+GOOS=js GOARCH=wasm go build -o web/gonzago.wasm ./cmd/client
+cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
+go run ./cmd/server
+```
+
 The server reads `WEB_DIR` (defaults to `./web`) for static files and listens on `/ws` for signaling.
 
 ### Desktop client (local dev)
@@ -112,6 +123,8 @@ go run ./cmd/client
 ```
 
 Copy `.env.example` to `.env` and fill in the Neon credentials to run with auth and DB locally. Without them the server starts in no-auth mode: the WebSocket accepts all connections and games aren't saved.
+
+In no-auth mode the browser login form has no backend. To try the web client anyway, open the browser console on `http://localhost:8080` and run `launchApp('dev', '', 'Alice')` (use another name in a second window to play against yourself).
 
 ### CLI game (engine testing, no GUI)
 
@@ -131,7 +144,7 @@ go build -o dist/client.exe ./cmd/client
 # Server (no CGO)
 go build -o dist/server.exe ./cmd/server
 
-# WASM client (no CGO, built automatically by Dockerfile)
+# WASM client (no CGO, built automatically on Render)
 $env:GOOS="js"; $env:GOARCH="wasm"
 go build -ldflags="-s -w" -o web/gonzago.wasm ./cmd/client
 ```
@@ -140,20 +153,21 @@ go build -ldflags="-s -w" -o web/gonzago.wasm ./cmd/client
 
 ## Testing
 
-```powershell
-# Core engine, scoring, server (no CGO needed)
-go test ./internal/gamestate/... ./internal/scoring/... ./internal/server/... -v
+```bash
+# Everything except the native desktop entry point (no CGO needed)
+go test $(go list ./... | grep -v /cmd/client)
 
-# UI package build check (requires CGO)
-$env:CGO_ENABLED=1
-go build ./internal/ui/...
+# Desktop entry point build check (requires CGO + OpenGL/X11 headers)
+CGO_ENABLED=1 go build ./cmd/client
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs gofmt, `go vet`, the race-enabled tests and the server + WASM builds on every push and pull request.
 
 ---
 
 ## Deployment
 
-The server and web client run on [Render](https://render.com) (free web service tier) via Docker. `render.yaml` defines the service.
+The server and web client run on [Render](https://render.com) (free web service tier, native Go runtime). `render.yaml` defines the service.
 
 Required environment variables (set in Render dashboard → Environment):
 
@@ -162,7 +176,7 @@ Required environment variables (set in Render dashboard → Environment):
 | `DATABASE_URL` | Neon connection string (`postgresql://...?sslmode=require`) |
 | `NEON_AUTH_URL` | Neon Console → Auth → Auth URL |
 
-The Dockerfile builds both the server binary and the WASM client in one multi-stage build, then serves them from the same Alpine container.
+The build command compiles the WASM client into `web/`, copies `wasm_exec.js` next to it and builds the server binary, which then serves both.
 
 Render's free tier spins down after inactivity. [UptimeRobot](https://uptimerobot.com) (free) pings `/health` every 5 minutes to keep it awake.
 
@@ -181,17 +195,18 @@ GonzaGo/
 │   └── game-cli/        CLI game for engine testing
 ├── internal/
 │   ├── gamestate/       Core game engine (board, Ko detection, game state machine)
-│   ├── scoring/         Territory flood-fill, Japanese scoring, Benson dead stone detection
+│   ├── scoring/         Territory flood-fill, Japanese scoring, dead stone detection (Benson + heuristic)
 │   ├── p2p/             WebRTC DataChannel protocol
 │   ├── signaling/       WebSocket client (nhooyr.io/websocket, works in WASM)
 │   ├── server/          Signaling server logic (lobby, challenge/accept, SDP relay)
-│   ├── auth/            Stack Auth REST client (register, login, JWT validation)
-│   ├── db/              Neon PostgreSQL (users, games, stats, auto-migrates on startup)
+│   ├── auth/            Neon Auth REST client (register, login, password reset)
+│   ├── db/              Neon PostgreSQL (users, games, stats, session lookup, auto-migrates)
+│   ├── wire/            Signaling message types shared by client and server
 │   └── ui/              Fyne UI screens (login, register, menu, lobby, game board)
 ├── web/
 │   └── index.html       WASM loader page (gonzago.wasm + wasm_exec.js served alongside)
-├── Dockerfile           Multi-stage: builds server + WASM, serves from Alpine
-├── render.yaml          Render deployment config (free web service, Docker)
+├── .github/workflows/   CI (gofmt, vet, tests, builds)
+├── render.yaml          Render deployment config (free web service, native Go)
 ├── .env.example         Environment variable template
 ├── go.mod
 └── README.md
