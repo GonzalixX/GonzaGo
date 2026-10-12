@@ -409,10 +409,16 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 				})
 				return
 			}
-			if msg.Type == p2p.MsgGameConfig && msg.BoardSize > 0 {
-				cfg.BoardSize = msg.BoardSize
-				cfg.Komi = msg.Komi
+			if msg.Type != p2p.MsgGameConfig || !msg.Valid() || msg.Komi < 0 || msg.Komi > 100 {
+				peer.Close()
+				fyne.Do(func() {
+					dialog.ShowError(fmt.Errorf("invalid game config received from opponent"), a.win)
+					a.ShowMenu()
+				})
+				return
 			}
+			cfg.BoardSize = msg.BoardSize
+			cfg.Komi = msg.Komi
 		}
 
 		g, _ := gamestate.NewGame(cfg)

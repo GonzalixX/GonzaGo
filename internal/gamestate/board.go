@@ -154,6 +154,7 @@ func (gb *GameBoard) countColor(c Color) int {
 
 // Legality errors.
 var (
+	ErrOutOfBounds = errors.New("point outside the board")
 	ErrOccupied    = errors.New("cell occupied")
 	ErrSuicide     = errors.New("suicide move")
 	ErrKo          = errors.New("ko violation")
@@ -165,7 +166,10 @@ var (
 // Validates: occupied, suicide, simple ko and superko.
 // Superko is only checked if checkSuperko == true.
 func (gb *GameBoard) PlaceStone(p Point, c Color, checkSuperko bool) error {
-	// 1. Verify that the cell is empty
+	// 1. Verify that the point is on the board and the cell is empty
+	if p.X < 0 || p.Y < 0 || p.X >= gb.size || p.Y >= gb.size {
+		return ErrOutOfBounds
+	}
 	if gb.At(p) != Empty {
 		return ErrOccupied
 	}

@@ -250,6 +250,11 @@ func (gs *GameScreen) p2pLoop() {
 }
 
 func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
+	// Never trust the remote peer: malformed messages are dropped, and
+	// PlayMove/Pass/Resign below re-check turn, phase and board bounds.
+	if !msg.Valid() {
+		return
+	}
 	opponent := gamestate.White
 	if gs.myColor == gamestate.White {
 		opponent = gamestate.Black

@@ -41,6 +41,15 @@ func TestPlaceStone_Occupied(t *testing.T) {
 	}
 }
 
+func TestPlaceStone_OutOfBounds(t *testing.T) {
+	gb, _ := NewGameBoard(9)
+	for _, p := range []Point{{-1, 0}, {0, -1}, {9, 0}, {0, 9}, {50, 3}} {
+		if err := gb.PlaceStone(p, Black, false); err != ErrOutOfBounds {
+			t.Errorf("PlaceStone(%v): expected ErrOutOfBounds, got %v", p, err)
+		}
+	}
+}
+
 func TestPlaceStone_Capture(t *testing.T) {
 	// Classic single stone capture position:
 	//   . B .
