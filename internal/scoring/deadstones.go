@@ -20,7 +20,8 @@ const bigEyeSpace = 7
 //     adjacent to X than to Y (X has the influence there). Spaces of
 //     bigEyeSpace or more points count as two eyes.
 //   - X stones in R are dead if they have fewer than two eyes and are
-//     outnumbered by the live Y stones that enclose R.
+//     outnumbered by the live Y stones that enclose R. Regions larger than
+//     half the board are open space and are never judged.
 //   - The smallest dead region is resolved first, its stones are treated as
 //     empty, and the process repeats until nothing changes.
 //
@@ -57,6 +58,11 @@ func weakestDeadRegion(board *gamestate.GameBoard, dead map[gamestate.Point]bool
 				return
 			}
 			region := connected(board, p, visited, func(q gamestate.Point) bool { return !isLive(q, y) })
+			// A region covering most of the board is open space, not an
+			// enclosure (e.g. both players passing early): judge nothing there.
+			if 2*len(region) > board.Size()*board.Size() {
+				return
+			}
 
 			var xStones []gamestate.Point
 			enclosers := make(map[gamestate.Point]bool)

@@ -157,3 +157,21 @@ func TestDeadStones_OpenBoard(t *testing.T) {
 	empty, _ := gamestate.NewGameBoard(9)
 	assertDead(t, DeadStones(empty))
 }
+
+// Passing early with a couple of stones each: the lone white stone is not
+// enclosed by anything, so it must not be killed (it used to hand Black the
+// whole board).
+func TestDeadStones_EarlyPassUnevenStones(t *testing.T) {
+	board := boardFromRows(t,
+		". B . . . . . . .",
+		"B . . . . . . . .",
+		". . . . . . . . .",
+		". . . . . . . . .",
+		". . . . . . . . .",
+		". . . . . . . . .",
+		". . . . . . . . .",
+		". . . . . . . . .",
+		". . . . . . . . W",
+	)
+	assertDead(t, DeadStones(board))
+}
