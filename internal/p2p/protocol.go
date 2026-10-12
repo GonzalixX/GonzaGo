@@ -6,15 +6,10 @@ import "encoding/json"
 type MsgType string
 
 const (
-	MsgGameConfig   MsgType = "game_config"   // sent by Black after WebRTC connects
-	MsgMove         MsgType = "move"           // place stone
-	MsgPass         MsgType = "pass"           // pass turn
-	MsgResign       MsgType = "resign"         // resign game
-	MsgDeadMark     MsgType = "dead_mark"      // toggle dead stone
-	MsgScoreAccept  MsgType = "score_accept"   // accept scoring
-	MsgScoreReject  MsgType = "score_reject"   // reject scoring, return to play
-	MsgChat         MsgType = "chat"           // optional chat
-	MsgStateHash    MsgType = "state_hash"     // periodic sync check
+	MsgGameConfig MsgType = "game_config" // sent by Black after WebRTC connects
+	MsgMove       MsgType = "move"        // place stone
+	MsgPass       MsgType = "pass"        // pass turn
+	MsgResign     MsgType = "resign"      // resign game
 )
 
 // GameMessage is the envelope sent over the WebRTC DataChannel.
@@ -22,7 +17,7 @@ const (
 type GameMessage struct {
 	Type MsgType `json:"type"`
 
-	// MsgMove, MsgDeadMark
+	// MsgMove
 	X int `json:"x,omitempty"`
 	Y int `json:"y,omitempty"`
 
@@ -30,12 +25,6 @@ type GameMessage struct {
 	BoardSize int     `json:"board_size,omitempty"`
 	Komi      float64 `json:"komi,omitempty"`
 	Superko   bool    `json:"superko,omitempty"`
-
-	// MsgStateHash
-	Hash uint64 `json:"hash,omitempty"`
-
-	// MsgChat
-	Text string `json:"text,omitempty"`
 }
 
 // Encode marshals a GameMessage to JSON bytes.
@@ -51,18 +40,16 @@ func Decode(data []byte) (GameMessage, error) {
 }
 
 // Valid reports whether the message has the required fields for its type.
+// Move coordinates are only checked for sign here; the board rejects points
+// beyond its size.
 func (m GameMessage) Valid() bool {
 	switch m.Type {
-	case MsgMove, MsgDeadMark:
+	case MsgMove:
 		return m.X >= 0 && m.Y >= 0
 	case MsgGameConfig:
 		return m.BoardSize == 9 || m.BoardSize == 13 || m.BoardSize == 19
-	case MsgPass, MsgResign, MsgScoreAccept, MsgScoreReject:
+	case MsgPass, MsgResign:
 		return true
-	case MsgStateHash:
-		return m.Hash != 0
-	case MsgChat:
-		return len(m.Text) > 0 && len(m.Text) <= 1000
 	default:
 		return false
 	}

@@ -9,15 +9,16 @@ type ScoreResult struct {
 	BlackCaptures  int // prisoners taken by black (white stones captured)
 	WhiteCaptures  int // prisoners taken by white (black stones captured)
 	Komi           float64
-	BlackScore     float64 // BlackTerritory + BlackCaptures
-	WhiteScore     float64 // WhiteTerritory + WhiteCaptures + Komi
+	BlackScore     float64         // BlackTerritory + BlackCaptures
+	WhiteScore     float64         // WhiteTerritory + WhiteCaptures + Komi
 	Winner         gamestate.Color // Black, White, or Empty if tie
 	Margin         float64
 }
 
 // CalculateJapanese calculates the score using Japanese rules:
-//   BlackScore = black territory + captures made by black
-//   WhiteScore = white territory + captures made by white + komi
+//
+//	BlackScore = black territory + captures made by black
+//	WhiteScore = white territory + captures made by white + komi
 //
 // Stones in deadStones are removed from the board before calculating.
 // Prisoners from dead stones are added to the opponent's counter.

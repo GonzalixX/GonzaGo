@@ -56,7 +56,7 @@ For multi-step tasks, state a brief plan:
 
 ## Project: GonzaGo
 
-A 2-player Go board game — playable in the browser (WebAssembly) or as a native desktop app (Fyne). WebRTC P2P gameplay with a WebSocket signaling server deployed on Render (free tier) with Neon PostgreSQL and Neon Auth (Stack Auth).
+A 2-player Go board game — playable in the browser (WebAssembly) or as a native desktop app (Fyne). WebRTC P2P gameplay with a WebSocket signaling server deployed on Render (free tier) with Neon PostgreSQL and Neon Auth (Better Auth).
 
 Live at: **https://gonzago.onrender.com**
 
@@ -73,17 +73,17 @@ Live at: **https://gonzago.onrender.com**
 
 Once the WebRTC DataChannel opens, all game moves go P2P — the server is not involved.
 
-**Auth flow:** Fyne client calls `/api/auth/register` or `/api/auth/login` → server calls Stack Auth REST API → returns JWT. JWT is held in memory (never persisted to disk). WebSocket connect: `GET /ws?token=<JWT>`. Server validates JWT on connect and stores `userID` in the player record.
+**Auth flow:** the client (HTML form for web, Fyne screens for desktop) calls `/api/auth/register` or `/api/auth/login` → server calls the Neon Auth REST API → returns a session token. The token is held in memory (never persisted to disk). WebSocket connect: `GET /ws?token=<session>`. Server validates the token on connect (SQL lookup in `neon_auth.session`) and stores `userID` and the account name in the player record; the lobby shows the account name, not a client-chosen one.
 
-**Game persistence:** When a game ends the client sends a `game_over` WebSocket message with winner color and scores. The server reads the UserIDs of both players (set at JWT validation time) and writes a row to the `games` table. `unpairIfPlaying()` ensures only one write per game even if both players send `game_over` simultaneously.
+**Game persistence:** When a game ends the client sends a `game_over` WebSocket message with winner color and scores. The server reads the UserIDs of both players (set at session validation time) and writes a row to the `games` table. `unpairIfPlaying()` ensures only one write per game even if both players send `game_over` simultaneously.
 
 **Core packages (build order):**
-- `internal/gamestate/` — game engine: `GameBoard` (wraps `acityinohio/baduk`), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
-- `internal/scoring/` — territory detection (flood-fill), Japanese scoring, and Benson pass-alive analysis for automatic dead stone detection. Imports `gamestate/`.
+- `internal/gamestate/` — game engine: `GameBoard` (own capture/suicide logic via flood-fill), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
+- `internal/scoring/` — territory detection (flood-fill), Japanese scoring, and automatic dead stone detection (`DeadStones` = Benson pass-alive + enclosure heuristic). Imports `gamestate/`.
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
 - `internal/signaling/` — WebSocket client using `nhooyr.io/websocket` (works in both native and WASM — detects environment automatically)
 - `internal/server/` — WebSocket signaling server (player lobby, challenge/accept flow, SDP/ICE relay)
-- `internal/auth/` — Stack Auth REST client (register, login, JWT validation). Server-side only.
+- `internal/auth/` — Neon Auth REST client (register, login, forgot/reset password). Server-side only.
 - `internal/db/` — Neon PostgreSQL connection and queries (`database/sql` + `lib/pq`). Auto-migrates on startup.
 - `internal/ui/` — Fyne UI screens (login, register, menu, lobby, game)
 
@@ -92,34 +92,31 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 cmd/client → ui → gamestate, p2p, signaling
 cmd/server → server, auth, db
 scoring → gamestate
-gamestate → baduk (external)
+gamestate → (stdlib only)
 ```
 
 **WASM entry point (`cmd/client/main_js.go`):** derives the WebSocket URL from `window.location` so the same binary works on localhost and in production without configuration.
 
 **WebSocket library:** `nhooyr.io/websocket` replaces `gorilla/websocket` in the signaling client because gorilla doesn't compile to WASM. The server still uses gorilla (server-side, no WASM needed). Both speak standard WebSocket protocol — compatible.
 
-**Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` or `scoring.BensonDeadStones` directly. On double pass the UI calls `BensonDeadStones`, populates `g.DeadStones`, then calls `AcceptScore` for both colors (which sets `PhaseEnded`). `CalculateJapanese` is then called to compute the final result.
+**Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` or `scoring.DeadStones` directly. On double pass the UI calls `DeadStones`, populates `g.DeadStones`, then calls `AcceptScore` for both colors (which sets `PhaseEnded`). `CalculateJapanese` is then called to compute the final result.
 
-**Baduk integration notes:**
-- `acityinohio/baduk` coordinates are **0-indexed** (0 to Size-1), despite what the docs say
-- `baduk.Board.Grid[y][x]` — Y is row, X is column
-- Baduk handles captures automatically but does NOT count prisoners, detect Ko, or prevent suicide
-- `GameBoard.PlaceStone` detects suicide and Ko by snapshotting the board before/after each move
+**Board notes:**
+- Coordinates are **0-indexed** (0 to Size-1); the grid is row-major (`grid[y*size+x]`)
+- `GameBoard.PlaceStone` rejects off-board points, removes opponent chains left without liberties, rejects suicide, and checks Ko/Superko — reverting to a snapshot on any illegal move
 - Zobrist hash is computed with full board scan O(n²) = 361 ops max for 19×19 — acceptable
+- The engine used to wrap `acityinohio/baduk`; it was replaced because it leaked goroutines on every capture check
 
 ## Setup (first time)
 
 **Prerequisites:**
-- Go 1.22+ from https://go.dev/dl/ (Windows MSI installer)
+- Go 1.24+ from https://go.dev/dl/
 - MinGW-w64 / TDM-GCC with `CGO_ENABLED=1` (only needed for fyne/cmd/client)
 - Verify: `go version` and `gcc --version`
 
 **Initialize dependencies:**
 ```powershell
-cd C:\Users\gonza\Documents\Proyectos\go\GonzaGo
-go get github.com/acityinohio/baduk@latest
-go mod tidy
+go mod download
 ```
 
 ## Build & Test
@@ -158,30 +155,33 @@ go run ./cmd/client
 
 ## Key Design Decisions
 
-1. **baduk for capture logic** — avoids reimplementing group capture; we add Ko/Superko on top
+1. **In-package capture logic** — a flood-fill over the placed stone's neighbours; Ko/Superko on top
 2. **Snapshot-based Ko detection** — before each move, snapshot board state; after placing, compute Zobrist hash and compare with history. Undo by restoring snapshot if Ko/Superko/suicide detected.
 3. **Lockstep P2P sync** — both clients run identical deterministic game engine; each sends only their own moves over DataChannel
 4. **Scoring is external to Game** — `gamestate.Game` manages phases/turns, `scoring.CalculateJapanese` computes the score. Caller wires them together.
-5. **Automatic dead stone detection via Benson** — on double pass, `scoring.BensonDeadStones` identifies groups that are not unconditionally alive (< 2 vital regions per Benson's algorithm) and marks them dead. `PhaseScoring` is transparent to the user: the game goes directly to `PhaseEnded`. No manual marking, no accept/reject flow. KataGo and GNU Go were evaluated but rejected: KataGo requires GPU (not viable on Render free tier), GNU Go has poor accuracy (~70%). Benson is deterministic, zero-dependency, ~80–85% accurate on well-played games, and produces identical results on both P2P clients without extra network messages.
+5. **Automatic dead stone detection** — on double pass, `scoring.DeadStones` runs Benson (stones inside the eyes of pass-alive groups are dead) plus an enclosure heuristic: for each region enclosed by live stones of one color, the opponent stones inside are dead if their eye spaces (counted by influence; ≥7 points = two eyes) give them fewer than two eyes and they are outnumbered by the enclosing stones; the smallest such region is resolved first and the process iterates. Benson alone left invaders in large territories alive, turning the whole area into dame. `PhaseScoring` is transparent to the user: the game goes directly to `PhaseEnded`. No manual marking, no accept/reject flow. KataGo and GNU Go were evaluated but rejected: KataGo requires GPU (not viable on Render free tier) and is far too large for the browser, GNU Go has poor accuracy (~70%). The heuristic is deterministic and zero-dependency, so both P2P clients compute identical results without extra network messages.
 6. **Territory via flood-fill** — for each connected empty region, if bordered by only one color → belongs to that color; both colors → contested (dame)
 6. **Lobby-based matchmaking** — players register with a name, see live list of connected players, challenge others. No room codes. Server routes SDP/ICE by `PartnerID` (set when both players accept a challenge).
 7. **sigDone channel pattern** — `doWebRTCHandshake` uses a `sigDone chan struct{}` closed when the DataChannel opens, to cleanly stop all signaling-read goroutines before the game goroutines take over the peer connection.
-8. **sc kept open during game** — the signaling `*Client` is not closed after WebRTC connects; the game screen holds it to send `game_over` when the match ends, then `ShowLobby` reuses the same connection.
+8. **sc kept open during game** — the signaling `*Client` is not closed after WebRTC connects; the game screen holds it to send `game_over` when the match ends, then `ShowLobby` reuses the same connection. While the game runs, `GameScreen.sigLoop` is the only reader of `sc.Recv()` (handles `opponent_left`, keeps the latest `lobby_update`); it is stopped (`stopSigLoop`) before `ShowLobby` starts its own reader.
+9. **Disconnects and timeouts** — `p2p.Peer.Done()` closes when the PeerConnection fails/closes or the DataChannel closes; the game screen then ends the game ("left the game") and sends `game_over` without a winner, which frees both players without saving a result. The WebRTC handshake gives up after `handshakeTimeout` (30s) or on ICE failure. There is no TURN server, so some NATs never connect.
+10. **Trusted results** — the server stores whatever the first `game_over` says. This is deliberate for a small app among friends; `Hub.handleGameOver` documents how to harden it if needed.
 
 ## Common Pitfalls
 
-- **Baduk is 0-indexed** — `SetB(0,0)` is valid (top-left corner), not `SetB(1,1)`
-- **Suicide vs. Ko** — after `SetB/W`, if the placed stone is now Empty, it was suicided. If the new Zobrist hash matches history, it's Ko.
+- **Never trust peer messages** — `handleNetMsg` drops messages failing `GameMessage.Valid()`, and `PlaceStone` returns `ErrOutOfBounds` for off-board points. Keep both checks when adding message types.
+- **Dead-stone detection must stay deterministic** — both clients compute it independently. Never let map iteration order decide which stones die (`weakestDeadRegion` picks by size, ties by board scan order).
 - **`game.Game` is not goroutine-safe** — all mutations must come from a single goroutine (game loop in UI)
 - **Territory map includes dead stone cells** — `TerritoryMap` treats `deadStones` entries as empty for flood-fill purposes
-- **Benson is conservative** — groups with only 1 eye or nakade shapes may not be flagged as dead. If a game ends in a position where Benson under-detects, the score may favor the group with dubious life. This is acceptable for casual play.
-- **`autoFinalize` holds the write lock** — it runs inside `gs.mu.Lock()`, so `BensonDeadStones` and both `AcceptScore` calls happen atomically from the UI perspective. Do not call any Fyne widget methods from inside it.
+- **Dead-stone detection is a heuristic** — seki, nakade shapes and positions with unfinished borders can be misjudged. This is acceptable for casual play.
+- **`autoFinalize` holds the write lock** — it runs inside `gs.mu.Lock()`, so `DeadStones` and both `AcceptScore` calls happen atomically from the UI perspective. Do not call any Fyne widget methods from inside it.
 - **Hub lock order** — always acquire `challengeMu` before `playerStore.mu` (RLock). Reversing the order causes deadlock.
+- **Pair with `pairIfWaiting`** — it checks both players are still waiting under the write lock; a player can receive and accept several challenges.
 - **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.
 - **`newGameScreen` signature** — takes `(app, game, myColor, peer, sig, myID, myName, opponentName)`. For local games pass `nil, "", "", ""` for the last four.
 - **`unpairIfPlaying` race** — both players send `game_over`; `unpairIfPlaying` atomically checks and clears `StatusPlaying` under write lock so only one goroutine proceeds to `db.SaveGame`. Never call `unpair` separately before checking — that's the race.
 - **Neon Auth session validation** — token validation is done via a SQL query on `neon_auth.session` (Better Auth table). No auth secrets needed — session lookup uses the existing DB connection.
-- **JWT is never persisted** — held only in `App.JWT` in memory. If the app restarts, the user must log in again.
+- **The session token is never persisted** — held only in `App.JWT` in memory. If the app restarts, the user must log in again.
 - **WASM is not rebuilt automatically** — `go run ./cmd/server` serves whatever `.wasm` is in `./web/`. After any change to `cmd/client` or `internal/ui`, rebuild with `GOOS=js GOARCH=wasm go build -o web/gonzago.wasm ./cmd/client` and hard-refresh the browser (`Ctrl+Shift+R`).
 
 ## Deployment (Render)

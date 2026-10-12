@@ -20,16 +20,16 @@ func TestFullGame_EndToEnd(t *testing.T) {
 		c gamestate.Color
 		p gamestate.Point
 	}{
-		{gamestate.Black, gamestate.Point{1, 1}},
-		{gamestate.White, gamestate.Point{7, 7}},
-		{gamestate.Black, gamestate.Point{1, 2}},
-		{gamestate.White, gamestate.Point{7, 6}},
-		{gamestate.Black, gamestate.Point{2, 1}},
-		{gamestate.White, gamestate.Point{6, 7}},
-		{gamestate.Black, gamestate.Point{2, 2}},
-		{gamestate.White, gamestate.Point{6, 6}},
-		{gamestate.Black, gamestate.Point{3, 3}},
-		{gamestate.White, gamestate.Point{5, 5}},
+		{gamestate.Black, gamestate.Point{X: 1, Y: 1}},
+		{gamestate.White, gamestate.Point{X: 7, Y: 7}},
+		{gamestate.Black, gamestate.Point{X: 1, Y: 2}},
+		{gamestate.White, gamestate.Point{X: 7, Y: 6}},
+		{gamestate.Black, gamestate.Point{X: 2, Y: 1}},
+		{gamestate.White, gamestate.Point{X: 6, Y: 7}},
+		{gamestate.Black, gamestate.Point{X: 2, Y: 2}},
+		{gamestate.White, gamestate.Point{X: 6, Y: 6}},
+		{gamestate.Black, gamestate.Point{X: 3, Y: 3}},
+		{gamestate.White, gamestate.Point{X: 5, Y: 5}},
 	}
 
 	for _, m := range moves {
@@ -83,15 +83,15 @@ func TestFullGame_Determinism(t *testing.T) {
 		c gamestate.Color
 		p gamestate.Point
 	}{
-		{gamestate.Black, gamestate.Point{4, 4}},
-		{gamestate.White, gamestate.Point{3, 3}},
-		{gamestate.Black, gamestate.Point{5, 5}},
-		{gamestate.White, gamestate.Point{3, 5}},
-		{gamestate.Black, gamestate.Point{5, 3}},
-		{gamestate.White, gamestate.Point{4, 3}},
-		{gamestate.Black, gamestate.Point{4, 2}},
-		{gamestate.White, gamestate.Point{3, 4}},
-		{gamestate.Black, gamestate.Point{5, 4}},
+		{gamestate.Black, gamestate.Point{X: 4, Y: 4}},
+		{gamestate.White, gamestate.Point{X: 3, Y: 3}},
+		{gamestate.Black, gamestate.Point{X: 5, Y: 5}},
+		{gamestate.White, gamestate.Point{X: 3, Y: 5}},
+		{gamestate.Black, gamestate.Point{X: 5, Y: 3}},
+		{gamestate.White, gamestate.Point{X: 4, Y: 3}},
+		{gamestate.Black, gamestate.Point{X: 4, Y: 2}},
+		{gamestate.White, gamestate.Point{X: 3, Y: 4}},
+		{gamestate.Black, gamestate.Point{X: 5, Y: 4}},
 	}
 
 	for i, m := range moves {
@@ -134,26 +134,26 @@ func TestFullGame_KoReal(t *testing.T) {
 	b, _ := gamestate.NewGameBoard(9)
 
 	// Estado A
-	b.PlaceStone(gamestate.Point{0, 0}, gamestate.Black, false)
-	b.PlaceStone(gamestate.Point{1, 0}, gamestate.Black, false)
-	b.PlaceStone(gamestate.Point{2, 0}, gamestate.Black, false)
-	b.PlaceStone(gamestate.Point{0, 1}, gamestate.Black, false)
-	b.PlaceStone(gamestate.Point{2, 1}, gamestate.Black, false)
-	b.PlaceStone(gamestate.Point{0, 2}, gamestate.White, false)
-	b.PlaceStone(gamestate.Point{2, 2}, gamestate.White, false)
-	b.PlaceStone(gamestate.Point{1, 3}, gamestate.White, false)
+	b.PlaceStone(gamestate.Point{X: 0, Y: 0}, gamestate.Black, false)
+	b.PlaceStone(gamestate.Point{X: 1, Y: 0}, gamestate.Black, false)
+	b.PlaceStone(gamestate.Point{X: 2, Y: 0}, gamestate.Black, false)
+	b.PlaceStone(gamestate.Point{X: 0, Y: 1}, gamestate.Black, false)
+	b.PlaceStone(gamestate.Point{X: 2, Y: 1}, gamestate.Black, false)
+	b.PlaceStone(gamestate.Point{X: 0, Y: 2}, gamestate.White, false)
+	b.PlaceStone(gamestate.Point{X: 2, Y: 2}, gamestate.White, false)
+	b.PlaceStone(gamestate.Point{X: 1, Y: 3}, gamestate.White, false)
 	// W(1,1): rodeada por negras en (0,1),(2,1),(1,0); única libertad = (1,2)
-	b.PlaceStone(gamestate.Point{1, 1}, gamestate.White, false)
+	b.PlaceStone(gamestate.Point{X: 1, Y: 1}, gamestate.White, false)
 
-	if b.At(gamestate.Point{1, 1}) != gamestate.White {
+	if b.At(gamestate.Point{X: 1, Y: 1}) != gamestate.White {
 		t.Fatal("W(1,1) debería estar colocada")
 	}
 
 	// Negro captura W(1,1) jugando en (1,2)
-	if err := b.PlaceStone(gamestate.Point{1, 2}, gamestate.Black, false); err != nil {
+	if err := b.PlaceStone(gamestate.Point{X: 1, Y: 2}, gamestate.Black, false); err != nil {
 		t.Fatalf("B(1,2) debería ser legal: %v", err)
 	}
-	if b.At(gamestate.Point{1, 1}) != gamestate.Empty {
+	if b.At(gamestate.Point{X: 1, Y: 1}) != gamestate.Empty {
 		t.Fatal("W(1,1) debería haber sido capturada")
 	}
 
@@ -162,7 +162,7 @@ func TestFullGame_KoReal(t *testing.T) {
 
 	// Blanca intenta recapturar en (1,1)
 	// W(1,1) capturaría B(1,2) (única libertad de B), pero el tablero resultante = Estado A
-	err := b.PlaceStone(gamestate.Point{1, 1}, gamestate.White, false)
+	err := b.PlaceStone(gamestate.Point{X: 1, Y: 1}, gamestate.White, false)
 	if err != gamestate.ErrKo {
 		t.Errorf("W(1,1) debería ser ErrKo, got: %v", err)
 	}

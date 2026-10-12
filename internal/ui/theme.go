@@ -14,9 +14,9 @@ var GonzaTheme fyne.Theme = &gonzaTheme{}
 // Shared color constants used across game.go and board.go.
 var (
 	colPillInactive = color.RGBA{22, 14, 30, 210}   // dark violet bg, dimmed pill
-	colPillActive   = color.RGBA{255, 60, 180, 90}   // visible magenta bg when active
-	colNeonDim      = color.RGBA{60, 45, 80, 160}    // subtle inactive border
-	colNeonBright   = color.RGBA{255, 60, 180, 255}  // full neon magenta — active border
+	colPillActive   = color.RGBA{255, 60, 180, 90}  // visible magenta bg when active
+	colNeonDim      = color.RGBA{60, 45, 80, 160}   // subtle inactive border
+	colNeonBright   = color.RGBA{255, 60, 180, 255} // full neon magenta — active border
 )
 
 type gonzaTheme struct{}

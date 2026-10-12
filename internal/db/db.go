@@ -23,7 +23,7 @@ type GameRecord struct {
 }
 
 type PlayerStat struct {
-	ID          string
+	ID          string `json:"-"` // internal account ID, not exposed by /api/stats
 	Name        string
 	GamesPlayed int
 	Wins        int

@@ -18,8 +18,8 @@ func TestBoardRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	board.PlaceStone(gamestate.Point{X: 4, Y: 4}, gamestate.Black, false) // center black
-	board.PlaceStone(gamestate.Point{2, 2}, gamestate.White, false)       // near top-left white
-	board.PlaceStone(gamestate.Point{6, 6}, gamestate.Black, false)
+	board.PlaceStone(gamestate.Point{X: 2, Y: 2}, gamestate.White, false) // near top-left white
+	board.PlaceStone(gamestate.Point{X: 6, Y: 6}, gamestate.Black, false)
 
 	w := NewBoardWidget(9)
 	w.GetColor = func(x, y int) gamestate.Color {

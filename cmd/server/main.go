@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gonzabobillo/gonzago/internal/auth"
 	"github.com/gonzabobillo/gonzago/internal/db"
@@ -68,9 +69,14 @@ func main() {
 	})
 	mux.Handle("/", noCacheHeader(http.FileServer(http.Dir(webDir))))
 
-	addr := ":" + port
-	log.Printf("GonzaGo server listening on %s (web: %s)", addr, webDir)
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Printf("GonzaGo server listening on %s (web: %s)", srv.Addr, webDir)
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("ListenAndServe: %v", err)
 	}
 }
@@ -86,6 +92,11 @@ func noCacheHeader(h http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		h.ServeHTTP(w, r)
 	})
+}
+
+// decodeJSON decodes a small JSON request body; auth forms are far below 64 KB.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(v)
 }
 
 func envOrDefault(key, def string) string {
@@ -114,7 +125,7 @@ func makeRegisterHandler(a *auth.Client, database *db.DB) http.HandlerFunc {
 			return
 		}
 		var req registerRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" || req.Password == "" || req.Name == "" {
+		if err := decodeJSON(w, r, &req); err != nil || req.Email == "" || req.Password == "" || req.Name == "" {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
@@ -144,7 +155,7 @@ func makeLoginHandler(a *auth.Client, database *db.DB) http.HandlerFunc {
 			return
 		}
 		var req loginRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" || req.Password == "" {
+		if err := decodeJSON(w, r, &req); err != nil || req.Email == "" || req.Password == "" {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
@@ -171,7 +182,7 @@ func makeForgotPasswordHandler(a *auth.Client, publicURL string) http.HandlerFun
 		var req struct {
 			Email string `json:"email"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" {
+		if err := decodeJSON(w, r, &req); err != nil || req.Email == "" {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
@@ -194,7 +205,7 @@ func makeResetPasswordHandler(a *auth.Client) http.HandlerFunc {
 			Token       string `json:"token"`
 			NewPassword string `json:"new_password"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token == "" || req.NewPassword == "" {
+		if err := decodeJSON(w, r, &req); err != nil || req.Token == "" || req.NewPassword == "" {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}

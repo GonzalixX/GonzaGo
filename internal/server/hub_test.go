@@ -238,3 +238,83 @@ func TestDisconnect_NotifiesPartner(t *testing.T) {
 		t.Errorf("want opponent_left, got %s", msg.Type)
 	}
 }
+
+// registerPlayer dials, registers with name and returns the conn and player ID.
+func registerPlayer(t *testing.T, srv *httptest.Server, name string) (*websocket.Conn, string) {
+	t.Helper()
+	conn := dialWS(t, srv)
+	sendMsg(t, conn, wire.Message{Type: "register", Name: name})
+	return conn, recvType(t, conn, "welcome").PlayerID
+}
+
+func TestChallenge_SelfIsRejected(t *testing.T) {
+	srv := newTestHub(t)
+	connA, aliceID := registerPlayer(t, srv, "Alice")
+
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: aliceID})
+	if msg := recvType(t, connA, "error"); msg.ErrorText == "" {
+		t.Error("expected an error for a self-challenge")
+	}
+}
+
+func TestChallenge_PlayingChallengerIsRejected(t *testing.T) {
+	srv := newTestHub(t)
+	connA, _, _, _ := setupPairedGame(t, srv)
+	_, carolID := registerPlayer(t, srv, "Carol")
+
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: carolID})
+	recvType(t, connA, "error")
+}
+
+// Bob receives two challenges and accepts both: only the first one may start
+// a game, otherwise Alice would be left paired with a Bob who plays Carol.
+func TestChallengeAccept_SecondAcceptFailsWhilePlaying(t *testing.T) {
+	srv := newTestHub(t)
+	connA, aliceID := registerPlayer(t, srv, "Alice")
+	connB, bobID := registerPlayer(t, srv, "Bob")
+	connC, carolID := registerPlayer(t, srv, "Carol")
+
+	sendMsg(t, connA, wire.Message{Type: "challenge", TargetID: bobID})
+	recvType(t, connB, "challenge_received")
+	sendMsg(t, connC, wire.Message{Type: "challenge", TargetID: bobID})
+	recvType(t, connB, "challenge_received")
+
+	sendMsg(t, connB, wire.Message{Type: "challenge_response", ChallengerID: aliceID, Accept: true})
+	recvType(t, connA, "game_start")
+	recvType(t, connB, "game_start")
+
+	sendMsg(t, connB, wire.Message{Type: "challenge_response", ChallengerID: carolID, Accept: true})
+	recvType(t, connB, "error")
+
+	// Carol must not get a game_start; her next messages are lobby updates.
+	connC.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	for {
+		_, data, err := connC.ReadMessage()
+		if err != nil {
+			break
+		}
+		var m wire.Message
+		json.Unmarshal(data, &m)
+		if m.Type == "game_start" {
+			t.Fatal("Carol received game_start although Bob is already playing")
+		}
+	}
+}
+
+func TestRegister_NameIsSanitized(t *testing.T) {
+	srv := newTestHub(t)
+	conn := dialWS(t, srv)
+	sendMsg(t, conn, wire.Message{Type: "register", Name: "  \x07" + strings.Repeat("x", 100) + "  "})
+	welcome := recvType(t, conn, "welcome")
+	if got := welcome.Players[0].Name; got != strings.Repeat("x", 24) {
+		t.Errorf("name = %q, want 24 x's", got)
+	}
+
+	conn2 := dialWS(t, srv)
+	sendMsg(t, conn2, wire.Message{Type: "register", Name: "   "})
+	for _, p := range recvType(t, conn2, "welcome").Players {
+		if p.Name == "" {
+			t.Error("empty name should default to Player")
+		}
+	}
+}

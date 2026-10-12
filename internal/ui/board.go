@@ -20,7 +20,7 @@ const (
 )
 
 var (
-	colBg         = color.RGBA{46, 31, 66, 255}   // #2e1f42 — lighter purple (black stones visible)
+	colBg         = color.RGBA{46, 31, 66, 255}    // #2e1f42 — lighter purple (black stones visible)
 	colGrid       = color.RGBA{255, 60, 180, 82}   // magenta grid ~32% opacity
 	colHoshi      = color.RGBA{255, 60, 180, 140}  // magenta hoshi dots
 	colBlackStone = color.RGBA{15, 10, 22, 255}    // very dark purple-black (flat — used for HUD swatches)

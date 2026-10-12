@@ -86,16 +86,6 @@ func (s *playerStore) list() []wire.PlayerInfo {
 	return out
 }
 
-func (s *playerStore) all() []*Player {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]*Player, 0, len(s.players))
-	for _, p := range s.players {
-		out = append(out, p)
-	}
-	return out
-}
-
 func (s *playerStore) snapshot() (infos []wire.PlayerInfo, players []*Player) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -108,20 +98,29 @@ func (s *playerStore) snapshot() (infos []wire.PlayerInfo, players []*Player) {
 	return
 }
 
-// pair marks both players as playing. aID (challenger) is black, bID (challenged) is white.
-func (s *playerStore) pair(aID, bID string) {
+// isWaiting reports whether the player is connected and in the lobby.
+func (s *playerStore) isWaiting(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.players[id]
+	return ok && p.Status == StatusWaiting
+}
+
+// pairIfWaiting atomically marks both players as playing if both are still
+// connected and waiting. aID (challenger) is black, bID (challenged) is white.
+// Returns false (and changes nothing) otherwise, e.g. when one of them already
+// accepted another challenge.
+func (s *playerStore) pairIfWaiting(aID, bID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if a, ok := s.players[aID]; ok {
-		a.Status = StatusPlaying
-		a.PartnerID = bID
-		a.Role = "black"
+	a, okA := s.players[aID]
+	b, okB := s.players[bID]
+	if !okA || !okB || aID == bID || a.Status != StatusWaiting || b.Status != StatusWaiting {
+		return false
 	}
-	if b, ok := s.players[bID]; ok {
-		b.Status = StatusPlaying
-		b.PartnerID = aID
-		b.Role = "white"
-	}
+	a.Status, a.PartnerID, a.Role = StatusPlaying, bID, "black"
+	b.Status, b.PartnerID, b.Role = StatusPlaying, aID, "white"
+	return true
 }
 
 // unpairIfPlaying atomically checks the player is playing and unpairing both players.

@@ -8,8 +8,8 @@ import "github.com/gonzabobillo/gonzago/internal/gamestate"
 // A group X is pass-alive iff it has ≥2 X-vital regions, where a region R
 // (a maximal connected set of points that are either empty or contain stones
 // of opposing groups) is X-vital iff:
-//   1. Every stone bordering R belongs to X (R is X-enclosed), and
-//   2. Every empty point in R is adjacent to at least one stone of X.
+//  1. Every stone bordering R belongs to X (R is X-enclosed), and
+//  2. Every empty point in R is adjacent to at least one stone of X.
 //
 // The algorithm iterates: any group without ≥2 vital regions is marked dead.
 // Once a group is marked dead, its stones become "empty" for region purposes,

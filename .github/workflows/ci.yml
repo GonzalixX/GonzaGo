@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+
+      # cmd/client's native build needs CGO + OpenGL/X11 headers (Fyne), so it
+      # is vetted and built as WASM instead.
+      - name: vet
+        run: |
+          go vet $(go list ./... | grep -v /cmd/client)
+          GOOS=js GOARCH=wasm go vet ./cmd/client
+
+      - name: test
+        run: go test -race $(go list ./... | grep -v /cmd/client)
+
+      - name: build server and WASM client
+        run: |
+          go build -o /dev/null ./cmd/server
+          GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/client

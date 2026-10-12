@@ -90,3 +90,55 @@ func TestPeer_LoopbackDataChannel(t *testing.T) {
 		t.Fatal("tiempo agotado esperando mensaje en black")
 	}
 }
+
+// ICE candidates that arrive before the answer must be buffered, and closing
+// one side must close Done() on the other.
+func TestPeer_EarlyICEAndRemoteClose(t *testing.T) {
+	black, err := NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer black.Close()
+	white, err := NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		for cand := range black.IceCand {
+			white.AddICECandidate(cand)
+		}
+	}()
+	go func() {
+		for cand := range white.IceCand {
+			black.AddICECandidate(cand)
+		}
+	}()
+
+	offer, err := black.CreateOffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := white.HandleOffer(offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Let white's candidates reach black before the answer does.
+	time.Sleep(500 * time.Millisecond)
+	if err := black.HandleAnswer(answer); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-black.Ready():
+	case <-time.After(10 * time.Second):
+		t.Fatal("DataChannel did not open with early ICE candidates")
+	}
+
+	white.Close()
+	select {
+	case <-black.Done():
+	case <-time.After(15 * time.Second):
+		t.Fatal("Done() not closed after the remote peer closed")
+	}
+}

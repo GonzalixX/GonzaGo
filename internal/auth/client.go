@@ -92,8 +92,8 @@ func (c *Client) ForgotPassword(email, redirectTo string) error {
 // ResetPassword calls POST {baseURL}/reset-password?token={token}.
 func (c *Client) ResetPassword(token, newPassword string) error {
 	body, _ := json.Marshal(map[string]string{"newPassword": newPassword})
-	url := c.baseURL + "/reset-password?token=" + token
-	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	endpoint := c.baseURL + "/reset-password?token=" + url.QueryEscape(token)
+	req, _ := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 	c.setHeaders(req)
 	var out struct{}
 	return c.do(req, &out)
