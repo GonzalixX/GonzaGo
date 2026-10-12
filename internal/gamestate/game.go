@@ -30,8 +30,8 @@ func DefaultConfig() Config {
 // GameResult is the basic result of a game.
 // For a complete territory breakdown use scoring.CalculateJapanese.
 type GameResult struct {
-	Winner  Color
-	Margin  float64
+	Winner   Color
+	Margin   float64
 	Resigned bool
 }
 
@@ -41,7 +41,7 @@ type GameResult struct {
 type Game struct {
 	Config            Config
 	Board             *GameBoard
-	ToMove            Color  // current turn
+	ToMove            Color // current turn
 	ConsecutivePasses int
 	Phase             Phase
 	DeadStones        map[Point]bool // marked as dead in PhaseScoring

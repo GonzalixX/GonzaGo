@@ -53,7 +53,7 @@ type boardSnapshot [][]boardCell
 type GameBoard struct {
 	b         baduk.Board
 	size      int
-	prisoners [2]int  // [0]=prisoners taken by Black, [1]=by White
+	prisoners [2]int   // [0]=prisoners taken by Black, [1]=by White
 	history   []uint64 // Zobrist hashes after each move
 }
 
@@ -154,10 +154,10 @@ func (gb *GameBoard) countColor(c Color) int {
 
 // Legality errors.
 var (
-	ErrOccupied = errors.New("cell occupied")
-	ErrSuicide  = errors.New("suicide move")
-	ErrKo       = errors.New("ko violation")
-	ErrSuperko  = errors.New("superko violation (positional ko)")
+	ErrOccupied    = errors.New("cell occupied")
+	ErrSuicide     = errors.New("suicide move")
+	ErrKo          = errors.New("ko violation")
+	ErrSuperko     = errors.New("superko violation (positional ko)")
 	ErrNotYourTurn = errors.New("not your turn")
 )
 

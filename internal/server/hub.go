@@ -114,7 +114,6 @@ func NewHub(database *db.DB, authEnabled bool) *Hub {
 	}
 }
 
-
 // ServeWS is the HTTP handler for /ws.
 // If auth is enabled, requires a valid Neon Auth session token in the ?token= query parameter.
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {

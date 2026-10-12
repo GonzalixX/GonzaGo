@@ -17,18 +17,18 @@ var defaultICEServers = []webrtc.ICEServer{
 
 // ICECandidateJSON is the wire format for trickle ICE over the signaling channel.
 type ICECandidateJSON struct {
-	Candidate        string `json:"candidate"`
-	SDPMid           string `json:"sdpMid"`
-	SDPMLineIndex    uint16 `json:"sdpMLineIndex"`
+	Candidate     string `json:"candidate"`
+	SDPMid        string `json:"sdpMid"`
+	SDPMLineIndex uint16 `json:"sdpMLineIndex"`
 }
 
 // Peer wraps a pion PeerConnection and the game DataChannel.
 type Peer struct {
 	pc      *webrtc.PeerConnection
 	dc      *webrtc.DataChannel   // non-nil once the DataChannel is open
-	recv    chan GameMessage       // inbound messages from the remote peer
-	ready   chan struct{}          // closed when DataChannel is open
-	IceCand chan ICECandidateJSON  // outbound ICE candidates to send via signaling
+	recv    chan GameMessage      // inbound messages from the remote peer
+	ready   chan struct{}         // closed when DataChannel is open
+	IceCand chan ICECandidateJSON // outbound ICE candidates to send via signaling
 }
 
 // NewPeer creates a PeerConnection with STUN.
@@ -120,9 +120,9 @@ func (p *Peer) AddICECandidate(cand ICECandidateJSON) error {
 	mid := cand.SDPMid
 	idx := cand.SDPMLineIndex
 	return p.pc.AddICECandidate(webrtc.ICECandidateInit{
-		Candidate:        cand.Candidate,
-		SDPMid:           &mid,
-		SDPMLineIndex:    &idx,
+		Candidate:     cand.Candidate,
+		SDPMid:        &mid,
+		SDPMLineIndex: &idx,
 	})
 }
 

@@ -55,10 +55,10 @@ type GameScreen struct {
 	menuBtn   *widget.Button // shown at PhaseEnded
 
 	// Score display
-	scoreLine      *widget.Label    // brief summary in bottom bar
-	toggleScoreBtn *widget.Button   // show/hide score card overlay
-	scoreVisible   bool             // whether score card is currently shown
-	scoreCardCont  *fyne.Container  // overlay on board
+	scoreLine      *widget.Label   // brief summary in bottom bar
+	toggleScoreBtn *widget.Button  // show/hide score card overlay
+	scoreVisible   bool            // whether score card is currently shown
+	scoreCardCont  *fyne.Container // overlay on board
 	scoreBlackLbl  *widget.Label
 	scoreWhiteLbl  *widget.Label
 	scoreWinnerLbl *widget.Label
@@ -344,8 +344,8 @@ func (gs *GameScreen) doPass() {
 // Must be called with gs.mu held (write lock).
 func (gs *GameScreen) autoFinalize() {
 	gs.game.DeadStones = scoring.BensonDeadStones(gs.game.Board)
-	gs.game.AcceptScore(gamestate.Black)  //nolint:errcheck
-	gs.game.AcceptScore(gamestate.White)  //nolint:errcheck
+	gs.game.AcceptScore(gamestate.Black) //nolint:errcheck
+	gs.game.AcceptScore(gamestate.White) //nolint:errcheck
 }
 
 func (gs *GameScreen) doResign() {

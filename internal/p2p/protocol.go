@@ -6,15 +6,15 @@ import "encoding/json"
 type MsgType string
 
 const (
-	MsgGameConfig   MsgType = "game_config"   // sent by Black after WebRTC connects
-	MsgMove         MsgType = "move"           // place stone
-	MsgPass         MsgType = "pass"           // pass turn
-	MsgResign       MsgType = "resign"         // resign game
-	MsgDeadMark     MsgType = "dead_mark"      // toggle dead stone
-	MsgScoreAccept  MsgType = "score_accept"   // accept scoring
-	MsgScoreReject  MsgType = "score_reject"   // reject scoring, return to play
-	MsgChat         MsgType = "chat"           // optional chat
-	MsgStateHash    MsgType = "state_hash"     // periodic sync check
+	MsgGameConfig  MsgType = "game_config"  // sent by Black after WebRTC connects
+	MsgMove        MsgType = "move"         // place stone
+	MsgPass        MsgType = "pass"         // pass turn
+	MsgResign      MsgType = "resign"       // resign game
+	MsgDeadMark    MsgType = "dead_mark"    // toggle dead stone
+	MsgScoreAccept MsgType = "score_accept" // accept scoring
+	MsgScoreReject MsgType = "score_reject" // reject scoring, return to play
+	MsgChat        MsgType = "chat"         // optional chat
+	MsgStateHash   MsgType = "state_hash"   // periodic sync check
 )
 
 // GameMessage is the envelope sent over the WebRTC DataChannel.
