@@ -86,16 +86,6 @@ func (s *playerStore) list() []wire.PlayerInfo {
 	return out
 }
 
-func (s *playerStore) all() []*Player {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]*Player, 0, len(s.players))
-	for _, p := range s.players {
-		out = append(out, p)
-	}
-	return out
-}
-
 func (s *playerStore) snapshot() (infos []wire.PlayerInfo, players []*Player) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

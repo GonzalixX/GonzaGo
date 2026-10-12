@@ -2,7 +2,6 @@
 package p2p
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"sync"
@@ -223,11 +222,6 @@ func (p *Peer) setupDC(dc *webrtc.DataChannel) {
 		log.Printf("p2p: DataChannel '%s' cerrado", dc.Label())
 		p.markDone()
 	})
-}
-
-// marshalICE is a helper to marshal ICECandidateInit as JSON for signaling.
-func marshalICE(c ICECandidateJSON) ([]byte, error) {
-	return json.Marshal(c)
 }
 
 func boolPtr(b bool) *bool { return &b }
