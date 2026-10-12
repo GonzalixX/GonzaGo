@@ -635,8 +635,6 @@ func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, en
 	gs.mu.RLock()
 	result := scoring.CalculateJapanese(gs.game.Board, gs.game.DeadStones, komi)
 	tmap := scoring.TerritoryMap(gs.game.Board, gs.game.DeadStones)
-	blackPrisoners := gs.game.Board.Prisoners(gamestate.Black)
-	whitePrisoners := gs.game.Board.Prisoners(gamestate.White)
 	opponentLeft := gs.opponentLeft
 	gs.mu.RUnlock()
 
@@ -656,10 +654,10 @@ func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, en
 
 	// Full words, no abbreviations
 	gs.scoreBlackLbl.SetText(
-		fmt.Sprintf("Black: %.1f  (Territory %d + Captures %d)", result.BlackScore, blackTerr, blackPrisoners),
+		fmt.Sprintf("Black: %.1f  (Territory %d + Captures %d)", result.BlackScore, blackTerr, result.BlackCaptures),
 	)
 	gs.scoreWhiteLbl.SetText(
-		fmt.Sprintf("White: %.1f  (Territory %d + Captures %d + Komi %.1f)", result.WhiteScore, whiteTerr, whitePrisoners, komi),
+		fmt.Sprintf("White: %.1f  (Territory %d + Captures %d + Komi %.1f)", result.WhiteScore, whiteTerr, result.WhiteCaptures, komi),
 	)
 	gs.scoreLine.SetText(fmt.Sprintf("Black %.1f   White %.1f", result.BlackScore, result.WhiteScore))
 
