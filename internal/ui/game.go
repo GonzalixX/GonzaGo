@@ -30,9 +30,17 @@ type GameScreen struct {
 	opponentName string
 	gameOverOnce sync.Once
 
-	mu        sync.RWMutex
-	lastMove  *gamestate.Point
-	lastPhase gamestate.Phase // tracks phase transitions
+	// Online only: sigLoop keeps reading the signaling connection during the
+	// game (so pings are answered and opponent_left is seen) until sigStop.
+	sigStop     chan struct{}
+	sigStopOnce sync.Once
+	lobbyTimer  *time.Timer // returns to the lobby after the game ends
+
+	mu           sync.RWMutex
+	lastMove     *gamestate.Point
+	lastPhase    gamestate.Phase   // tracks phase transitions
+	opponentLeft bool              // opponent disconnected mid-game
+	lobbyPlayers []wire.PlayerInfo // latest lobby_update seen during the game
 
 	// Board
 	board *BoardWidget
@@ -75,6 +83,7 @@ func newGameScreen(app *App, g *gamestate.Game, myColor gamestate.Color, peer *p
 		myID:         myID,
 		myName:       myName,
 		opponentName: opponentName,
+		sigStop:      make(chan struct{}),
 		lastPhase:    gamestate.PhasePlaying,
 		scoreVisible: false,
 	}
@@ -231,8 +240,15 @@ func (gs *GameScreen) toggleScore() {
 }
 
 func (gs *GameScreen) goToMenu() {
+	if gs.lobbyTimer != nil {
+		gs.lobbyTimer.Stop()
+	}
 	if gs.peer != nil {
 		gs.peer.Close()
+	}
+	if gs.sig != nil {
+		gs.stopSigLoop()
+		gs.sig.Close()
 	}
 	gs.app.ShowMenu()
 }
@@ -241,12 +257,77 @@ func (gs *GameScreen) start() {
 	if gs.peer != nil {
 		go gs.p2pLoop()
 	}
+	if gs.sig != nil {
+		go gs.sigLoop()
+	}
 }
 
 func (gs *GameScreen) p2pLoop() {
-	for msg := range gs.peer.Recv() {
-		gs.handleNetMsg(msg)
+	for {
+		select {
+		case msg := <-gs.peer.Recv():
+			gs.handleNetMsg(msg)
+		case <-gs.peer.Done():
+			// Apply anything still queued (e.g. a resign sent right before
+			// closing) before treating the opponent as gone.
+			for {
+				select {
+				case msg := <-gs.peer.Recv():
+					gs.handleNetMsg(msg)
+				default:
+					gs.opponentGone()
+					return
+				}
+			}
+		}
 	}
+}
+
+// sigLoop drains the signaling connection while the game runs. Without it the
+// receive buffer fills with lobby updates, the client stops reading, pings go
+// unanswered and the server drops the connection before game_over is sent.
+func (gs *GameScreen) sigLoop() {
+	for {
+		select {
+		case msg, ok := <-gs.sig.Recv():
+			if !ok {
+				return
+			}
+			switch msg.Type {
+			case "lobby_update":
+				gs.mu.Lock()
+				gs.lobbyPlayers = msg.Players
+				gs.mu.Unlock()
+			case "opponent_left":
+				gs.opponentGone()
+			}
+		case <-gs.sigStop:
+			return
+		}
+	}
+}
+
+func (gs *GameScreen) stopSigLoop() {
+	gs.sigStopOnce.Do(func() { close(gs.sigStop) })
+}
+
+// opponentGone ends a running game when the opponent disconnects (P2P link
+// lost or opponent_left from the server). No-op once the game has ended,
+// which also covers our own peer.Close() after a normal finish.
+func (gs *GameScreen) opponentGone() {
+	opponent := gamestate.White
+	if gs.myColor == gamestate.White {
+		opponent = gamestate.Black
+	}
+	gs.mu.Lock()
+	if gs.game.Phase == gamestate.PhaseEnded {
+		gs.mu.Unlock()
+		return
+	}
+	gs.opponentLeft = true
+	gs.game.Resign(opponent)
+	gs.mu.Unlock()
+	fyne.Do(gs.refreshUI)
 }
 
 func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
@@ -280,8 +361,10 @@ func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
 	lm := gs.lastMove
 	gs.mu.Unlock()
 
-	gs.board.LastMove = lm
-	fyne.Do(gs.refreshUI)
+	fyne.Do(func() {
+		gs.board.LastMove = lm
+		gs.refreshUI()
+	})
 }
 
 func (gs *GameScreen) handleBoardTap(x, y int) {
@@ -489,10 +572,15 @@ func (gs *GameScreen) refreshUI() {
 				gs.mu.RLock()
 				result := scoring.CalculateJapanese(gs.game.Board, gs.game.DeadStones, gs.game.Config.Komi)
 				resigned := gs.game.Resigned
+				opponentLeft := gs.opponentLeft
 				gs.mu.RUnlock()
 
+				// An empty winner frees both players on the server without
+				// saving a result: abandoned games are not recorded.
 				winnerColor := "draw"
-				if resigned != gamestate.Empty {
+				if opponentLeft {
+					winnerColor = ""
+				} else if resigned != gamestate.Empty {
 					if resigned == gamestate.Black {
 						winnerColor = "white"
 					} else {
@@ -513,10 +601,14 @@ func (gs *GameScreen) refreshUI() {
 					Komi:        komi,
 				})
 
-				time.AfterFunc(4*time.Second, func() {
+				gs.lobbyTimer = time.AfterFunc(4*time.Second, func() {
 					fyne.Do(func() {
+						gs.stopSigLoop()
 						gs.peer.Close()
-						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, nil)
+						gs.mu.RLock()
+						players := gs.lobbyPlayers
+						gs.mu.RUnlock()
+						gs.app.ShowLobby(gs.sig, gs.myID, gs.myName, players)
 					})
 				})
 			})
@@ -546,6 +638,7 @@ func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, en
 	tmap := scoring.TerritoryMap(gs.game.Board, gs.game.DeadStones)
 	blackPrisoners := gs.game.Board.Prisoners(gamestate.Black)
 	whitePrisoners := gs.game.Board.Prisoners(gamestate.White)
+	opponentLeft := gs.opponentLeft
 	gs.mu.RUnlock()
 
 	var blackTerr, whiteTerr int
@@ -595,7 +688,11 @@ func (gs *GameScreen) updateScoreCard(komi float64, resigned gamestate.Color, en
 					winnerName = rightName
 				}
 			}
-			gs.scoreWinnerLbl.SetText(fmt.Sprintf("%s resigned — %s wins", loserName, winnerName))
+			verb := "resigned"
+			if opponentLeft {
+				verb = "left the game"
+			}
+			gs.scoreWinnerLbl.SetText(fmt.Sprintf("%s %s — %s wins", loserName, verb, winnerName))
 		} else {
 			var winnerName string
 			if result.Winner == gamestate.Black {

@@ -285,7 +285,11 @@ func (h *Hub) handleGameOver(c *Client, msg wire.Message) {
 	//      instead of trusting reported scores.
 	role, userID, partnerUserID := h.players.unpairIfPlaying(p.ID)
 	if role == "" {
-		return // already handled by the other player's game_over
+		// Already handled by the other player's game_over. That broadcast may
+		// have been consumed by this client before it returned to the lobby,
+		// so send it the current list again.
+		c.writeJSON(wire.Message{Type: "lobby_update", Players: h.players.list()})
+		return
 	}
 
 	if h.db != nil && msg.WinnerColor != "" && userID != "" && partnerUserID != "" {

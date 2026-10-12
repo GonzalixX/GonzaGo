@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -18,6 +20,10 @@ import (
 	"github.com/gonzabobillo/gonzago/internal/signaling"
 	"github.com/gonzabobillo/gonzago/internal/wire"
 )
+
+// handshakeTimeout bounds the WebRTC connection attempt. Without a TURN
+// server some NAT combinations (e.g. mobile CGNAT) never connect.
+const handshakeTimeout = 30 * time.Second
 
 func parseKomi(s string) float64 {
 	v, err := strconv.ParseFloat(s, 64)
@@ -161,7 +167,9 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayer
 
 	playerList := container.NewVBox()
 
+	var leaving atomic.Bool // set when the user goes back on purpose
 	backBtn := widget.NewButton("Menu", func() {
+		leaving.Store(true)
 		sc.Close()
 		a.ShowMenu()
 	})
@@ -189,7 +197,7 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayer
 						pendingSize = size
 						pendingKomi = komi
 						cfgMu.Unlock()
-						sc.Send(wire.Message{Type: "challenge", TargetID: p.ID})
+						sc.Send(wire.Message{Type: "challenge", TargetID: p.ID, BoardSize: size, Komi: komi})
 					})
 				})
 				row.Add(btn)
@@ -251,11 +259,14 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayer
 
 			case "challenge_received":
 				cID := msg.ChallengerID
-				cName := msg.Name
+				text := msg.Name + " challenges you"
+				if msg.BoardSize > 0 {
+					text += fmt.Sprintf(" (%d×%d, komi %.1f)", msg.BoardSize, msg.BoardSize, msg.Komi)
+				}
 				fyne.Do(func() {
 					dialog.ShowConfirm(
 						"Challenge received",
-						cName+" challenges you. Accept?",
+						text+". Accept?",
 						func(accept bool) {
 							sc.Send(wire.Message{
 								Type:         "challenge_response",
@@ -267,8 +278,11 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayer
 					)
 				})
 
-			case "challenge_accepted":
-				// handled via game_start
+			case "challenge_rejected":
+				name := msg.Name
+				fyne.Do(func() {
+					dialog.ShowInformation("Challenge declined", name+" declined your challenge.", a.win)
+				})
 
 			case "game_start":
 				role := msg.Role
@@ -293,6 +307,13 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayer
 					dialog.ShowError(fmt.Errorf("%s", errText), a.win)
 				})
 			}
+		}
+		// Recv is closed: the connection is gone (server restart, network).
+		if !leaving.Load() {
+			fyne.Do(func() {
+				dialog.ShowError(fmt.Errorf("connection to the server was lost"), a.win)
+				a.ShowMenu()
+			})
 		}
 	}()
 }
@@ -383,6 +404,12 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 				a.ShowMenu()
 			})
 			return
+		case <-peer.Done():
+			a.abortHandshake(sc, peer, sigDone, myID, myName)
+			return
+		case <-time.After(handshakeTimeout):
+			a.abortHandshake(sc, peer, sigDone, myID, myName)
+			return
 		}
 		close(sigDone)
 
@@ -428,6 +455,19 @@ func (a *App) doWebRTCHandshake(sc *signaling.Client, myColor gamestate.Color, m
 			screen.start()
 		})
 	}()
+}
+
+// abortHandshake gives up on a P2P connection that failed or never opened,
+// frees both players on the server (game_over without a winner is not
+// recorded) and returns to the lobby on the same signaling connection.
+func (a *App) abortHandshake(sc *signaling.Client, peer *p2p.Peer, sigDone chan struct{}, myID, myName string) {
+	close(sigDone)
+	peer.Close()
+	sc.Send(wire.Message{Type: "game_over"})
+	fyne.Do(func() {
+		dialog.ShowError(fmt.Errorf("could not establish a P2P connection with your opponent"), a.win)
+		a.ShowLobby(sc, myID, myName, nil)
+	})
 }
 
 func (a *App) handleSignalingMsg(peer *p2p.Peer, msg wire.Message) {
