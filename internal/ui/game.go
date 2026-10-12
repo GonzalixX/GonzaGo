@@ -345,10 +345,11 @@ func (gs *GameScreen) doPass() {
 	gs.refreshUI()
 }
 
-// autoFinalize runs Benson, populates DeadStones, and immediately ends the game.
+// autoFinalize estimates dead stones (Benson + enclosure heuristic), populates
+// DeadStones, and immediately ends the game.
 // Must be called with gs.mu held (write lock).
 func (gs *GameScreen) autoFinalize() {
-	gs.game.DeadStones = scoring.BensonDeadStones(gs.game.Board)
+	gs.game.DeadStones = scoring.DeadStones(gs.game.Board)
 	gs.game.AcceptScore(gamestate.Black) //nolint:errcheck
 	gs.game.AcceptScore(gamestate.White) //nolint:errcheck
 }
