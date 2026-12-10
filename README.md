@@ -1,12 +1,68 @@
-# GonzaGo
+<p align="center">
+  <img src="docs/media/banner.svg" alt="GonzaGo: online Go in your browser. One Go codebase compiled to WebAssembly and to a native app, peer-to-peer over WebRTC" width="100%"/>
+</p>
 
-A 2-player Go board game, playable in the browser or as a native desktop app. Gameplay runs peer-to-peer over WebRTC; a small WebSocket server on Render handles matchmaking, auth, and stats (Neon PostgreSQL + Neon Auth).
+<p align="center">
+  <a href="https://gonzago.onrender.com/"><img src="https://img.shields.io/badge/▶_play_now-gonzago.onrender.com-ff4fbf?style=for-the-badge" alt="Play now"/></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Go-1.24-00ADD8?logo=go&logoColor=white" alt="Go 1.24"/>
+  <img src="https://img.shields.io/badge/WebAssembly-client-654FF0?logo=webassembly&logoColor=white" alt="WebAssembly"/>
+  <img src="https://img.shields.io/badge/WebRTC-P2P-333333?logo=webrtc&logoColor=white" alt="WebRTC"/>
+  <img src="https://img.shields.io/badge/Fyne-GUI-5ee7ff" alt="Fyne"/>
+  <img src="https://img.shields.io/badge/Neon-PostgreSQL-00E599?logo=postgresql&logoColor=white" alt="Neon PostgreSQL"/>
+  <img src="https://img.shields.io/badge/deployed_on-Render-46E3B7?logo=render&logoColor=white" alt="Render"/>
+</p>
+
+<p align="center">
+  A two-player <b>Go</b> (baduk / weiqi) game you can play <b>in any browser</b> or as a <b>native desktop app</b>.<br/>
+  Moves travel <b>peer-to-peer over WebRTC</b>; a tiny Go server only does matchmaking, auth and stats.
+</p>
+
+<p align="center">
+  <img src="docs/media/gameplay.gif" alt="A local game on a 13×13 board: stones with a neon glow, a black capture in the top-right corner, the capture counter updating" width="720"/>
+  <br/><sub>Real recording of the WebAssembly client: a 13×13 local game with a capture in the top-right corner.</sub>
+</p>
 
 > **Why Go?** Puns aside, [Go](https://golang.org/) fits well here: fast compilation, native concurrency, single-binary output, and WebAssembly support built in.
 
 ---
 
-## Play Now
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🎮 Gameplay**
+- 9×9, 13×13 and 19×19 boards, configurable komi
+- **Local mode** (two players, one device) and **online mode** (lobby, challenge / accept)
+- Captures, suicide and **Ko / Superko** (Zobrist hashing) enforced
+- **Japanese scoring** with territory flood-fill
+- **Automatic dead-stone detection** on double pass: Benson's pass-alive algorithm + an enclosure heuristic
+
+</td>
+<td width="50%" valign="top">
+
+**🛠️ Engineering**
+- **One Go codebase, two targets**: native binary (Fyne) and `gonzago.wasm` for the browser
+- **Lockstep P2P**: both clients run the same deterministic engine and validate the peer's moves
+- Auth through **Neon Auth**, finished games and rankings in **Neon PostgreSQL**
+- CI on every push: `gofmt`, `go vet`, race-enabled tests, server + WASM builds
+- Free-tier hosting on **Render**, kept warm by UptimeRobot
+
+</td>
+</tr>
+</table>
+
+<p align="center">
+  <img src="docs/media/login.png" alt="Login screen" width="32%"/>
+  <img src="docs/media/menu.png" alt="Main menu: play local or online" width="32%"/>
+  <img src="docs/media/final.png" alt="Board after the recorded game, Black with one capture" width="32%"/>
+</p>
+
+## ▶️ Play now
 
 Open **[gonzago.onrender.com](https://gonzago.onrender.com/)** in any modern browser. No install required.
 
@@ -14,7 +70,28 @@ Hosted on Render's free tier, so the server can take up to 30 seconds to wake up
 
 ---
 
-## Architecture
+## 🏗️ Architecture
+
+```mermaid
+flowchart TB
+  subgraph server["gonzago.onrender.com · Go server"]
+    static["Static host<br/>gonzago.wasm + index.html"]
+    sig["WebSocket signaling<br/>/ws · lobby · challenge · SDP / ICE relay"]
+    api["REST API<br/>/api/auth/* · /api/stats"]
+  end
+  auth[("Neon Auth")]
+  db[("Neon PostgreSQL<br/>users · games · stats")]
+  web["🌐 Web client<br/>Go → WASM"]
+  desk["🖥️ Desktop client<br/>Go + Fyne"]
+
+  web -- "HTTP" --> static
+  web <-- "signaling" --> sig
+  desk <-- "signaling" --> sig
+  web & desk -- "login · stats" --> api
+  api --> auth
+  api --> db
+  web <== "WebRTC DataChannel<br/>moves, direct P2P" ==> desk
+```
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -29,19 +106,6 @@ Hosted on Render's free tier, so the server can take up to 30 seconds to wake up
 │   GET  /api/stats             player stats (Neon DB)        │
 │   GET  /api/stats/rankings    top winners + my opponents    │
 └──────────────────────────────────────────────────────────────┘
-         ▲                          ▲
-         │ WebSocket (signaling)    │ WebSocket (signaling)
-         │                          │
-┌────────┴───────┐        ┌─────────┴──────────┐
-│  Web client    │        │  Desktop client    │
-│  (browser)     │        │  (native exe)      │
-│  WASM via      │        │  Fyne GUI          │
-│  gonzago.wasm  │        │  cmd/client        │
-└────────────────┘        └────────────────────┘
-         │                          │
-         └──────────────────────────┘
-               WebRTC P2P (DataChannel)
-               direct connection, no server
 ```
 
 The server has three jobs:
@@ -50,7 +114,28 @@ The server has three jobs:
 2. **WebRTC signaling.** Relays SDP offers/answers and ICE candidates so two players can open a direct P2P connection. Once the DataChannel is open, moves go straight between players and the server is no longer involved.
 3. **REST API.** Handles auth through [Neon Auth](https://neon.tech/docs/auth) (Better Auth under the hood) and saves finished games to Neon PostgreSQL. Stats and rankings live under `/api/stats`.
 
-The desktop and web clients are the same Go code, compiled two ways:
+### How an online game starts
+
+```mermaid
+sequenceDiagram
+  participant A as Player A
+  participant S as Signaling server
+  participant B as Player B
+  A->>S: join lobby (WebSocket)
+  B->>S: join lobby (WebSocket)
+  A->>S: challenge B
+  S->>B: challenge from A
+  B->>S: accept
+  A->>S: SDP offer + ICE
+  S->>B: relay offer + ICE
+  B->>S: SDP answer + ICE
+  S->>A: relay answer + ICE
+  A-->>B: WebRTC DataChannel open
+  Note over A,B: moves go peer-to-peer; each side validates with the same deterministic engine
+  A->>S: game result (stats saved to PostgreSQL)
+```
+
+### One codebase, two targets
 
 | Target | Build command | Output |
 |---|---|---|
@@ -61,7 +146,7 @@ The desktop and web clients are the same Go code, compiled two ways:
 
 ---
 
-## Core Game Engine
+## ♟️ Core game engine
 
 - Board, captures and suicide detection implemented in-package (flood-fill, no external Go library)
 - Ko/Superko detection via Zobrist hashing (snapshot before and after each move)
@@ -72,19 +157,9 @@ The desktop and web clients are the same Go code, compiled two ways:
 
 ---
 
-## Requirements
+## 🚀 Development setup
 
-To run the web client: just a browser (Chrome, Firefox, Edge, Safari).
-
-To build the desktop client:
-- Go 1.24+ ([download](https://go.dev/dl/))
-- GCC or MinGW-w64 with `CGO_ENABLED=1` (Fyne needs CGO)
-
-To build the server or run tests: Go 1.24+, no CGO needed.
-
----
-
-## Development Setup
+**Requirements.** To run the web client: just a browser. To build the desktop client: Go 1.24+ ([download](https://go.dev/dl/)) and GCC or MinGW-w64 with `CGO_ENABLED=1` (Fyne needs CGO). To build the server or run tests: Go 1.24+, no CGO needed.
 
 ### Run everything locally
 
@@ -132,9 +207,8 @@ In no-auth mode the browser login form has no backend. To try the web client any
 go run ./cmd/game-cli
 ```
 
----
-
-## Building for Distribution
+<details>
+<summary><b>Building for distribution</b></summary>
 
 ```powershell
 # Desktop client (requires CGO)
@@ -149,9 +223,9 @@ $env:GOOS="js"; $env:GOARCH="wasm"
 go build -ldflags="-s -w" -o web/gonzago.wasm ./cmd/client
 ```
 
----
+</details>
 
-## Testing
+## 🧪 Testing
 
 ```bash
 # Everything except the native desktop entry point (no CGO needed)
@@ -163,9 +237,7 @@ CGO_ENABLED=1 go build ./cmd/client
 
 GitHub Actions (`.github/workflows/ci.yml`) runs gofmt, `go vet`, the race-enabled tests and the server + WASM builds on every push and pull request.
 
----
-
-## Deployment
+## ☁️ Deployment
 
 The server and web client run on [Render](https://render.com) (free web service tier, native Go runtime). `render.yaml` defines the service.
 
@@ -180,9 +252,7 @@ The build command compiles the WASM client into `web/`, copies `wasm_exec.js` ne
 
 Render's free tier spins down after inactivity. [UptimeRobot](https://uptimerobot.com) (free) pings `/health` every 5 minutes to keep it awake.
 
----
-
-## File Structure
+## 📁 File structure
 
 ```
 GonzaGo/
@@ -205,9 +275,12 @@ GonzaGo/
 │   └── ui/              Fyne UI screens (login, register, menu, lobby, game board)
 ├── web/
 │   └── index.html       WASM loader page (gonzago.wasm + wasm_exec.js served alongside)
+├── docs/media/          README images and recordings
 ├── .github/workflows/   CI (gofmt, vet, tests, builds)
 ├── render.yaml          Render deployment config (free web service, native Go)
 ├── .env.example         Environment variable template
 ├── go.mod
 └── README.md
 ```
+
+<p align="center"><sub>Built by <a href="https://github.com/GonzalixX">@GonzalixX</a> · Madrid</sub></p>
