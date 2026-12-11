@@ -79,7 +79,8 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 
 **Core packages (build order):**
 - `internal/gamestate/` — game engine: `GameBoard` (own capture/suicide logic via flood-fill), Ko/Superko detection via Zobrist hashing, `Game` state machine (Playing→Scoring→Ended). **Does NOT import `scoring/`** to avoid circular imports.
-- `internal/scoring/` — territory detection (flood-fill), Japanese scoring, and automatic dead stone detection (`DeadStones` = Benson pass-alive + enclosure heuristic). Imports `gamestate/`.
+- `internal/katago/` — KataGo ownership network (model version 8, b6c96) in pure Go: model parsing/compact format, V7 input features with ladder search, deterministic forward pass. No project imports.
+- `internal/scoring/` — territory detection (flood-fill), Japanese scoring, and automatic dead stone detection: `NetDeadStones` (KataGo network) and the fallback `DeadStones` (Benson pass-alive + enclosure heuristic). Imports `gamestate/` and `katago/`.
 - `internal/p2p/` — WebRTC via pion/webrtc/v4, DataChannel game protocol
 - `internal/signaling/` — WebSocket client using `nhooyr.io/websocket` (works in both native and WASM — detects environment automatically)
 - `internal/server/` — WebSocket signaling server (player lobby, challenge/accept flow, SDP/ICE relay)
@@ -91,7 +92,8 @@ Once the WebRTC DataChannel opens, all game moves go P2P — the server is not i
 ```
 cmd/client → ui → gamestate, p2p, signaling
 cmd/server → server, auth, db
-scoring → gamestate
+scoring → gamestate, katago
+ui → scoring, katago (model download in ui/netmodel.go)
 gamestate → (stdlib only)
 ```
 
@@ -99,7 +101,7 @@ gamestate → (stdlib only)
 
 **WebSocket library:** `nhooyr.io/websocket` replaces `gorilla/websocket` in the signaling client because gorilla doesn't compile to WASM. The server still uses gorilla (server-side, no WASM needed). Both speak standard WebSocket protocol — compatible.
 
-**Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` or `scoring.DeadStones` directly. On double pass the UI calls `DeadStones`, populates `g.DeadStones`, then calls `AcceptScore` for both colors (which sets `PhaseEnded`). `CalculateJapanese` is then called to compute the final result.
+**Circular import prevention:** `gamestate.Game` does NOT call `scoring.CalculateJapanese` or `scoring.DeadStones` directly. On double pass the UI calls `NetDeadStones` (or the `DeadStones` fallback, see design decision 5), populates `g.DeadStones`, then calls `AcceptScore` for both colors (which sets `PhaseEnded`). `CalculateJapanese` is then called to compute the final result.
 
 **Board notes:**
 - Coordinates are **0-indexed** (0 to Size-1); the grid is row-major (`grid[y*size+x]`)
@@ -159,7 +161,7 @@ go run ./cmd/client
 2. **Snapshot-based Ko detection** — before each move, snapshot board state; after placing, compute Zobrist hash and compare with history. Undo by restoring snapshot if Ko/Superko/suicide detected.
 3. **Lockstep P2P sync** — both clients run identical deterministic game engine; each sends only their own moves over DataChannel
 4. **Scoring is external to Game** — `gamestate.Game` manages phases/turns, `scoring.CalculateJapanese` computes the score. Caller wires them together.
-5. **Automatic dead stone detection** — on double pass, `scoring.DeadStones` runs Benson (stones inside the eyes of pass-alive groups are dead) plus an enclosure heuristic: for each region enclosed by live stones of one color, the opponent stones inside are dead if their eye spaces (counted by influence; ≥7 points = two eyes) give them fewer than two eyes and they are outnumbered by the enclosing stones; the smallest such region is resolved first and the process iterates. Benson alone left invaders in large territories alive, turning the whole area into dame. `PhaseScoring` is transparent to the user: the game goes directly to `PhaseEnded`. No manual marking, no accept/reject flow. KataGo and GNU Go were evaluated but rejected: KataGo requires GPU (not viable on Render free tier) and is far too large for the browser, GNU Go has poor accuracy (~70%). The heuristic is deterministic and zero-dependency, so both P2P clients compute identical results without extra network messages.
+5. **Automatic dead stone detection with a neural network in the client** — on double pass, `autoFinalize` runs one forward pass of KataGo's b6c96 network (`scoring.NetDeadStones`): a chain is dead when its mean ownership logit, from its own point of view, is below 0. The model (`web/models/b6c96-ownership.bin`, CC0, 2 MB, trunk + ownership head with float16 weights) is a static file served by the server and downloaded by the client when the first game starts (`App.preloadNetModel`). It never runs on the server. Every `MsgPass` carries the sender's loaded scorer ID (`GameMessage.Scorer`, the model path). The network is used only if both final passes name the same model, otherwise both clients use `scoring.DeadStones` (Benson + enclosure heuristic), so they always pick the same method. Local games use the network whenever it is loaded. Benchmark on 2,324 KGS games: 87.8% exact score / 98.7% correct winner (network) vs 64.5% / 87.1% (heuristic). See `docs/dead-stones.md`. `PhaseScoring` is transparent to the user: the game goes directly to `PhaseEnded`, with no manual marking and no accept/reject flow.
 6. **Territory via flood-fill** — for each connected empty region, if bordered by only one color → belongs to that color; both colors → contested (dame)
 6. **Lobby-based matchmaking** — players register with a name, see live list of connected players, challenge others. No room codes. Server routes SDP/ICE by `PartnerID` (set when both players accept a challenge).
 7. **sigDone channel pattern** — `doWebRTCHandshake` uses a `sigDone chan struct{}` closed when the DataChannel opens, to cleanly stop all signaling-read goroutines before the game goroutines take over the peer connection.
@@ -171,10 +173,11 @@ go run ./cmd/client
 
 - **Never trust peer messages** — `handleNetMsg` drops messages failing `GameMessage.Valid()`, and `PlaceStone` returns `ErrOutOfBounds` for off-board points. Keep both checks when adding message types.
 - **Dead-stone detection must stay deterministic** — both clients compute it independently. Never let map iteration order decide which stones die (`weakestDeadRegion` picks by size, ties by board scan order).
+- **Network inference must stay bit-identical across platforms** — in `internal/katago`, round every product explicitly (`s += float32(w * a)`) so Go cannot fuse it into an FMA (it does on arm64), keep accumulation order fixed, and don't use `math.Exp`/`Tanh` (assembly differs per architecture; judge on logits). `TestDeterministic` pins the output hash and CI runs it under WASM. If you change the model or the inference, update the hash, and rename the model file, because the file name is the scorer ID the two clients compare.
 - **`game.Game` is not goroutine-safe** — all mutations must come from a single goroutine (game loop in UI)
 - **Territory map includes dead stone cells** — `TerritoryMap` treats `deadStones` entries as empty for flood-fill purposes
-- **Dead-stone detection is a heuristic** — seki, nakade shapes and positions with unfinished borders can be misjudged. This is acceptable for casual play.
-- **`autoFinalize` holds the write lock** — it runs inside `gs.mu.Lock()`, so `DeadStones` and both `AcceptScore` calls happen atomically from the UI perspective. Do not call any Fyne widget methods from inside it.
+- **Dead-stone detection can still be wrong** — the network misjudges some seki and positions with unfinished borders (about 3% of Japanese-rules test games). The heuristic fallback is much weaker (seki, nakade). This is acceptable for casual play.
+- **`autoFinalize` holds the write lock** — it runs inside `gs.mu.Lock()`, so `DeadStones` and both `AcceptScore` calls happen atomically from the UI perspective (the network pass takes ~0.9 s on 19×19 in WASM, ~0.2 s natively). Do not call any Fyne widget methods from inside it.
 - **Hub lock order** — always acquire `challengeMu` before `playerStore.mu` (RLock). Reversing the order causes deadlock.
 - **Pair with `pairIfWaiting`** — it checks both players are still waiting under the write lock; a player can receive and accept several challenges.
 - **`recv` channel closed by `readPump`** — `signaling.Client.recv` is closed when `readPump` exits. Lobby goroutines use `for msg := range sc.Recv()` and exit cleanly when the connection closes.

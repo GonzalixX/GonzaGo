@@ -27,6 +27,11 @@ jobs:
       - name: test
         run: go test -race $(go list ./... | grep -v /cmd/client)
 
+      # Both P2P clients must mark the same dead stones: the network's output
+      # hash pinned in internal/katago must also hold when compiled to WASM.
+      - name: test dead-stone network under WebAssembly (Node)
+        run: PATH="$(go env GOROOT)/lib/wasm:$PATH" GOOS=js GOARCH=wasm go test ./internal/katago/
+
       - name: build server and WASM client
         run: |
           go build -o /dev/null ./cmd/server

@@ -42,6 +42,9 @@ type GameScreen struct {
 	opponentLeft bool              // opponent disconnected mid-game
 	lobbyPlayers []wire.PlayerInfo // latest lobby_update seen during the game
 
+	// Dead-stone scorer named in each side's latest pass (see autoFinalize).
+	passScorer map[gamestate.Color]string
+
 	// Board
 	board *BoardWidget
 
@@ -86,7 +89,9 @@ func newGameScreen(app *App, g *gamestate.Game, myColor gamestate.Color, peer *p
 		sigStop:      make(chan struct{}),
 		lastPhase:    gamestate.PhasePlaying,
 		scoreVisible: false,
+		passScorer:   make(map[gamestate.Color]string),
 	}
+	app.preloadNetModel()
 	gs.buildWidgets()
 	return gs
 }
@@ -349,7 +354,9 @@ func (gs *GameScreen) handleNetMsg(msg p2p.GameMessage) {
 			gs.lastMove = &cp
 		}
 	case p2p.MsgPass:
-		gs.game.Pass(opponent)
+		if gs.game.Pass(opponent) == nil {
+			gs.passScorer[opponent] = msg.Scorer
+		}
 		gs.lastMove = nil
 		if gs.game.Phase == gamestate.PhaseScoring {
 			gs.autoFinalize()
@@ -415,6 +422,8 @@ func (gs *GameScreen) doPass() {
 		gs.mu.Unlock()
 		return
 	}
+	_, scorer := loadedNetModel()
+	gs.passScorer[c] = scorer
 	if gs.game.Phase == gamestate.PhaseScoring {
 		gs.autoFinalize()
 	}
@@ -422,18 +431,31 @@ func (gs *GameScreen) doPass() {
 	gs.mu.Unlock()
 	gs.board.LastMove = nil
 	if gs.peer != nil {
-		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgPass})
+		gs.peer.Send(p2p.GameMessage{Type: p2p.MsgPass, Scorer: scorer})
 	}
 	gs.refreshUI()
 }
 
-// autoFinalize estimates dead stones (Benson + enclosure heuristic), populates
-// DeadStones, and immediately ends the game.
+// autoFinalize estimates dead stones, populates DeadStones, and immediately
+// ends the game. It uses the KataGo ownership network when both final passes
+// named the same loaded network (each client only names a network it has
+// loaded), and the Benson + enclosure heuristic otherwise, so both P2P
+// clients always use the same method and compute the same result.
 // Must be called with gs.mu held (write lock).
 func (gs *GameScreen) autoFinalize() {
-	gs.game.DeadStones = scoring.DeadStones(gs.game.Board)
-	gs.game.AcceptScore(gamestate.Black) //nolint:errcheck
-	gs.game.AcceptScore(gamestate.White) //nolint:errcheck
+	g := gs.game
+	m, scorer := loadedNetModel()
+	useNet := m != nil && gs.passScorer[gamestate.Black] == scorer && gs.passScorer[gamestate.White] == scorer
+	if gs.peer == nil {
+		useNet = m != nil // local game: no one to agree with
+	}
+	if useNet {
+		g.DeadStones = scoring.NetDeadStones(m, g.Board, g.ToMove, g.Config.Komi)
+	} else {
+		g.DeadStones = scoring.DeadStones(g.Board)
+	}
+	g.AcceptScore(gamestate.Black) //nolint:errcheck
+	g.AcceptScore(gamestate.White) //nolint:errcheck
 }
 
 func (gs *GameScreen) doResign() {

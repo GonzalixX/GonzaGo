@@ -21,7 +21,7 @@ You can play it at [gonzago.onrender.com](https://gonzago.onrender.com/). It's o
 - Local games (two players on one device) or online games (lobby, challenge and accept)
 - Captures, suicide and ko/superko (with Zobrist hashing)
 - Japanese scoring
-- Dead stones are detected automatically after both players pass, so there's no manual marking (more on this below)
+- Dead stones are detected automatically after both players pass by a small KataGo neural network running in the client, so there's no manual marking (more on this below)
 - Accounts with Neon Auth, finished games and rankings saved in Neon PostgreSQL
 
 <p align="center">
@@ -94,7 +94,9 @@ For a normal web product I'd use React or similar, and if the goal were a small 
 - Board logic, captures and suicide are written from scratch with flood-fill (no Go library).
 - Ko and superko are checked with Zobrist hashes: the board is snapshotted before each move and restored if the move is illegal.
 - Both clients run the same deterministic engine and only send their own moves. Moves from the other player are validated before they're applied.
-- Dead stones: when both players pass, Benson's pass-alive algorithm is combined with a small heuristic that counts eye space by influence, and the game goes straight to the result. Because it's deterministic, both clients get the same score without sending anything else. It's not a neural network, so seki and some nakade shapes can come out wrong.
+- Dead stones: when both players pass, each client runs one forward pass of KataGo's smallest network (b6c96, CC0, 2 MB) and the game goes straight to the result. The network is implemented in plain Go, so it runs inside the WASM and desktop binaries, never on the server. It's written to give bit-identical results on every platform, so both players get the same score. The model is downloaded when the first game starts, not on page load. If either player doesn't have it, both fall back to Benson's pass-alive algorithm plus an eye-space heuristic.
+
+  On 2,324 KGS games that ended by counting, the score comes out exact in 87.8% of games (96.8% of Japanese-rules games) and the winner is right in 98.7%, against 64.5% and 87.1% for the old heuristic. Method, numbers and design are in [docs/dead-stones.md](docs/dead-stones.md).
 - There's only a public STUN server, no TURN, so players behind some NATs (mobile CGNAT, for example) may not be able to connect. The handshake gives up after 30 seconds.
 
 ## Running it locally
@@ -133,6 +135,8 @@ To use accounts and the database locally, copy `.env.example` to `.env` and fill
 
 There's also a terminal version for testing the engine: `go run ./cmd/game-cli`.
 
+To measure dead-stone detection on your own SGF collection (KGS records with territory markup): `go run ./cmd/scorebench <dir>`. To rebuild the model from KataGo's text format: `go run ./cmd/nnconvert <model.txt.gz> web/models/b6c96-ownership.bin`.
+
 ## Tests
 
 ```bash
@@ -140,7 +144,7 @@ go test $(go list ./... | grep -v /cmd/client)   # everything except the desktop
 CGO_ENABLED=1 go build ./cmd/client               # desktop build check (needs CGO + OpenGL/X11 headers)
 ```
 
-GitHub Actions runs gofmt, `go vet`, the tests with `-race` and the server and WASM builds on every push and PR.
+GitHub Actions runs gofmt, `go vet`, the tests with `-race`, the dead-stone network tests compiled to WebAssembly under Node (to check both clients compute the same bits) and the server and WASM builds on every push and PR.
 
 ## Deployment
 
@@ -160,9 +164,12 @@ cmd/
   client/       desktop (main.go) and WASM (main_js.go) entry points
   server/       server entry point
   game-cli/     terminal game for testing the engine
+  scorebench/   dead-stone benchmark on finished SGF games
+  nnconvert/    converts a KataGo model to the compact client format
 internal/
   gamestate/    board, ko detection, game state machine
   scoring/      territory, Japanese scoring, dead stones
+  katago/       KataGo ownership network in pure Go (deterministic inference)
   p2p/          WebRTC DataChannel protocol
   signaling/    WebSocket client (nhooyr.io/websocket, works in WASM)
   server/       lobby, challenges, SDP relay
@@ -171,5 +178,6 @@ internal/
   wire/         message types shared by client and server
   ui/           Fyne screens
 web/index.html  WASM loader page
+web/models/     dead-stone network (served as a static file)
 render.yaml     Render config
 ```
