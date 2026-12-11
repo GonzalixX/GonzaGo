@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"sync"
@@ -50,7 +51,10 @@ func downloadNetModel(url string) (*katago.Model, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	return katago.ReadBinary(resp.Body)
+	m, err := katago.ReadBinary(resp.Body)
+	// Read to EOF so closing the body doesn't abort the request.
+	io.Copy(io.Discard, resp.Body) //nolint:errcheck
+	return m, err
 }
 
 // loadedNetModel returns the network and its scorer ID, or nil and "" while

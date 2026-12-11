@@ -264,9 +264,11 @@ func (a *App) ShowLobby(sc *signaling.Client, myID, myName string, initialPlayer
 					text += fmt.Sprintf(" (%d×%d, komi %.1f)", msg.BoardSize, msg.BoardSize, msg.Komi)
 				}
 				fyne.Do(func() {
-					dialog.ShowConfirm(
+					// Explicit labels: ShowConfirm's Yes/No follow the browser language.
+					dialog.ShowCustomConfirm(
 						"Challenge received",
-						text+". Accept?",
+						"Accept", "Decline",
+						widget.NewLabel(text+". Accept?"),
 						func(accept bool) {
 							sc.Send(wire.Message{
 								Type:         "challenge_response",
