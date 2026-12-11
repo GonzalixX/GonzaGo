@@ -8,6 +8,7 @@ func TestEncodeDecode_RoundTrip(t *testing.T) {
 	cases := []GameMessage{
 		{Type: MsgMove, X: 3, Y: 4},
 		{Type: MsgPass},
+		{Type: MsgPass, Scorer: "/models/b6c96-ownership.bin"},
 		{Type: MsgResign},
 		{Type: MsgGameConfig, BoardSize: 9, Komi: 6.5, Superko: true},
 	}

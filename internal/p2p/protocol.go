@@ -21,6 +21,11 @@ type GameMessage struct {
 	X int `json:"x,omitempty"`
 	Y int `json:"y,omitempty"`
 
+	// MsgPass: the dead-stone scorer the sender has loaded ("" = heuristic
+	// only). The network is used at the end only if both final passes name
+	// the same scorer, so both clients always pick the same method.
+	Scorer string `json:"scorer,omitempty"`
+
 	// MsgGameConfig
 	BoardSize int     `json:"board_size,omitempty"`
 	Komi      float64 `json:"komi,omitempty"`
