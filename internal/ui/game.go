@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"log"
 	"sync"
 	"time"
 
@@ -449,11 +450,14 @@ func (gs *GameScreen) autoFinalize() {
 	if gs.peer == nil {
 		useNet = m != nil // local game: no one to agree with
 	}
+	start, method := time.Now(), "network"
 	if useNet {
 		g.DeadStones = scoring.NetDeadStones(m, g.Board, g.ToMove, g.Config.Komi)
 	} else {
 		g.DeadStones = scoring.DeadStones(g.Board)
+		method = "heuristic"
 	}
+	log.Printf("dead stones: %s, %d dead, %v", method, len(g.DeadStones), time.Since(start).Round(time.Millisecond))
 	g.AcceptScore(gamestate.Black) //nolint:errcheck
 	g.AcceptScore(gamestate.White) //nolint:errcheck
 }

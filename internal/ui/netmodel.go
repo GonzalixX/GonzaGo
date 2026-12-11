@@ -35,6 +35,7 @@ func (a *App) preloadNetModel() {
 			netModel.mu.Lock()
 			netModel.m = m
 			netModel.mu.Unlock()
+			log.Printf("dead-stone network loaded (%s)", netModelPath)
 		}()
 	})
 }
